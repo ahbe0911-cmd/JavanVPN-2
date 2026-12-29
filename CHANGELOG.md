@@ -1,3 +1,10 @@
+## 2.1.0 — 2026-12-29
+
+- Restore native Xray via libXray v26.12.22 with pinned digest, dedicated VPN process, encrypted subscription storage, manual profile selection and safe subscription refresh.
+- Four home/server protocol selectors, compact responsive connection dashboard, corrected power-ring geometry and visible states; keep all four navigation destinations.
+- Eight concurrent bounded latency probes; preserve recent samples across navigation.
+- WARP retains private local WireGuard config import; no automatic third-party Cloudflare registration or key export.
+
 # 2.0.0 — Commercial UI
 
 - Original forest-green animated UI; existing menu structure preserved.

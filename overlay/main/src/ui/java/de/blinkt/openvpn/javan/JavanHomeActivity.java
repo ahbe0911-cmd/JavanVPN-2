@@ -99,7 +99,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         divider.setMargins(dp(20),0,dp(20),0);root.addView(line,divider);
         updateClock();
     }
-    private final Runnable timerTick=new Runnable(){public void run(){if(!timerVisible)return;updateClock();syncWire();refreshTimer();timerHandler.postDelayed(this,showingWire&&isBusy()?250:1000);}};
+    private final Runnable timerTick=new Runnable(){public void run(){if(!timerVisible)return;updateClock();syncWire();if(showingRay)ray.poll();refreshTimer();timerHandler.postDelayed(this,showingWire&&isBusy()?250:1000);}};
     private EditText appSearch;
     private ListView appList;
     private AppAdapter appAdapter;
@@ -139,6 +139,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private TextView status, traffic, excluded, locationName, locationDetail, heroHint, statusDot;
     private PowerView power;
     private TextView connectAction;
+    private TextView[] engineButtons;
     private VpnProfile selected;
     private String selectedId, activeId;
     private ConnectionStatus level = ConnectionStatus.UNKNOWN_LEVEL;
@@ -177,9 +178,14 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private void spacer(LinearLayout l,int w){l.addView(new View(this),new LinearLayout.LayoutParams(dp(w),1));}
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        ray=(RayUi)getFragmentManager().findFragmentByTag("ray");
+        if(ray==null){ray=new RayUi();getFragmentManager().beginTransaction().add(ray,"ray").commitNow();}
         wires=new WireProfiles(this);if(b!=null)permissionId=b.getString("wg_permission");
         selectedId=getPreferences(MODE_PRIVATE).getString("selected",null);
+        String legacy=getPreferences(MODE_PRIVATE).getString("ray",null);
+        if(legacy!=null){selectedId="ray:"+legacy;getPreferences(MODE_PRIVATE).edit().remove("ray").putString("selected",selectedId).apply();}
         browseProtocol=Protocol.restore(b==null?null:b.getString("protocol_tab"),b!=null&&b.getBoolean("wire_tab"),selectedId);
+        if(b!=null&&b.getBoolean("ray_tab"))browseProtocol=Protocol.V2RAY;
         if(b!=null){restorePage=b.getInt("server_page",0);importProtocol=Protocol.restore(b.getString("import_protocol"),true,selectedId);}
         try{regular=Typeface.createFromAsset(getAssets(),"fonts/Vazirmatn-Regular.ttf");bold=Typeface.createFromAsset(getAssets(),"fonts/Vazirmatn-Bold.ttf");}
         catch(RuntimeException e){regular=Typeface.create("sans-serif",Typeface.NORMAL);bold=Typeface.create("sans-serif",Typeface.BOLD);}
@@ -241,36 +247,33 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         if(target==0&&power!=null)power.invalidate();
     }
     private void home(){
-        LinearLayout hero=stack();hero.setGravity(Gravity.CENTER);hero.setPadding(dp(6),dp(4),dp(6),dp(4));
-        FrameLayout heroStage=new FrameLayout(this);body.addView(heroStage,new LinearLayout.LayoutParams(-1,0,1));
-        heroStage.setBackground(gradient(0xff133C30,0xff205D45,30));
-        heroStage.addView(hero,new FrameLayout.LayoutParams(-1,-1));
-        statusDot=chip("●  VPN غیرفعال");statusDot.setTextColor(RED);statusDot.setBackground(shape(0xffF8E8E3,20));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);sp.gravity=Gravity.CENTER;
-        status=centered("قطع اتصال",compact?20:24,Color.WHITE,true);status.setMaxLines(2);
-        power=new PowerView();int d=getResources().getConfiguration().screenHeightDp<595?90:compact?124:180;
-        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(d),dp(d));pp.gravity=Gravity.CENTER;hero.addView(power,pp);
+        LinearLayout content=scrollBody();content.setPadding(0,dp(4),0,dp(4));
+        LinearLayout hero=stack();hero.setGravity(Gravity.CENTER_HORIZONTAL);hero.setPadding(dp(16),dp(14),dp(16),dp(13));
+        hero.setBackground(gradient(0xff103F34,0xff266B52,25));add(content,hero);
+        LinearLayout top=horizontal();statusDot=chip("●  آماده اتصال");top.addView(statusDot);
+        sessionTimer=centered("00:00:00",15,0xffE1F2E8,true);sessionTimer.setTypeface(Typeface.MONOSPACE);sessionTimer.setTextDirection(View.TEXT_DIRECTION_LTR);
+        fill(top,new View(this));top.addView(sessionTimer);add(hero,top);
+        power=new PowerView();int d=compact?120:142;
+        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(d),dp(d));pp.gravity=Gravity.CENTER;pp.topMargin=dp(5);hero.addView(power,pp);
         power.setContentDescription("اتصال یا قطع VPN");power.setFocusable(true);power.setClickable(true);power.setOnClickListener(v->requestConnection());
-        gap(hero,compact?2:5);hero.addView(statusDot,sp);gap(hero,3);add(hero,status);
-        sessionTimer=centered("00:00:00",compact?16:21,0xffDCEFE3,true);sessionTimer.setTypeface(Typeface.MONOSPACE);sessionTimer.setTextDirection(View.TEXT_DIRECTION_LTR);add(hero,sessionTimer);gap(hero,3);
-        heroHint=centered("برای اتصال لمس کنید",12,0xffD1E6D8,false);add(hero,heroHint);gap(hero,compact?3:10);
-        connectAction=centered("اتصال",15,TEXT,true);connectAction.setBackground(ripple(0xffE8F5E9,24));
+        status=centered("آماده اتصال",21,Color.WHITE,true);status.setMaxLines(2);add(hero,status);gap(hero,5);
+        connectAction=centered("اتصال",15,0xff103F34,true);connectAction.setBackground(ripple(0xffDFF7E8,23));
         connectAction.setOnClickListener(v->requestConnection());connectAction.setFocusable(true);
-        hero.addView(connectAction,new LinearLayout.LayoutParams(dp(158),dp(compact?36:43)));
-        heroStage.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            if(b-t==ob-ot||b<=t)return;
-            int available=b-t-hero.getPaddingTop()-hero.getPaddingBottom();
-            boolean tiny=available<dp(190);
-            heroHint.setVisibility(tiny?View.GONE:View.VISIBLE);
-            sessionTimer.setVisibility(tiny?View.GONE:View.VISIBLE);
-            int size=Math.min(dp(d),Math.max(dp(48),available-dp(tiny?112:164)));
-            ViewGroup.LayoutParams lp=power.getLayoutParams();
-            if(lp.width!=size){lp.width=size;lp.height=size;power.setLayoutParams(lp);}
-        });
-        gap(body,9);
+        hero.addView(connectAction,new LinearLayout.LayoutParams(dp(174),dp(44)));
+        heroHint=centered("",11,0xffE1F2E8,false);heroHint.setMaxLines(2);heroHint.setVisibility(View.GONE);add(hero,heroHint);
+        gap(content,10);
+        LinearLayout engines=horizontal();engines.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);engines.setBackground(glass(15));pad(engines,3);
+        engineButtons=new TextView[Protocol.values().length];
+        for(Protocol engine:Protocol.values()){
+            TextView choice=centered(engine.label,11,BLUE,true);choice.setSingleLine();choice.setTextDirection(View.TEXT_DIRECTION_LTR);choice.setFocusable(true);
+            choice.setOnClickListener(v->{changeProtocol(engine);showTab(1);});engineButtons[engine.ordinal()]=choice;
+            engines.addView(choice,new LinearLayout.LayoutParams(0,dp(44),1));
+        }
+        add(content,engines);gap(content,10);
         // Keep the existing traffic field and formatter intact; only project its text into two tiles.
         traffic=centered("↓  —     ↑  —",12,MUTED,false);
         LinearLayout stats=horizontal();stats.setBackground(glass(19));stats.setPadding(dp(7),dp(7),dp(7),dp(7));stats.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        fill(stats,statTile("دریافت","↓",true));View line=new View(this);line.setBackgroundColor(BORDER);stats.addView(line,new LinearLayout.LayoutParams(1,dp(35)));fill(stats,statTile("ارسال","↑",false));add(body,stats);gap(body,8);
+        fill(stats,statTile("دریافت","↓",true));View line=new View(this);line.setBackgroundColor(BORDER);stats.addView(line,new LinearLayout.LayoutParams(1,dp(35)));fill(stats,statTile("ارسال","↑",false));add(content,stats);gap(content,8);
         traffic.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){
             String str=s.toString();int arrow=str.indexOf('↑');if(arrow>=0){downValue.setText(str.substring(0,arrow).replace("↓","").trim());upValue.setText(str.substring(arrow+1).trim());}
         }public void afterTextChanged(Editable e){}});
@@ -278,10 +281,10 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         LinearLayout row=horizontal();locationFlag=flagTile("");row.addView(locationFlag,new LinearLayout.LayoutParams(dp(48),dp(43)));
         LinearLayout info=stack();info.setPadding(dp(10),0,dp(10),0);add(info,label("سرور انتخاب‌شده",11,MUTED,false));
         locationName=label("انتخاب سرور",16,TEXT,true);locationName.setMaxLines(1);locationName.setEllipsize(TextUtils.TruncateAt.END);add(info,locationName);
-        locationDetail=label("OpenVPN",11,MUTED,false);locationDetail.setMaxLines(1);locationDetail.setEllipsize(TextUtils.TruncateAt.END);add(info,locationDetail);fill(row,info);row.addView(centered("‹",26,GREEN,true));add(location,row);add(body,location);
-        gap(body,7);
+        locationDetail=label("OpenVPN",11,MUTED,false);locationDetail.setMaxLines(1);locationDetail.setEllipsize(TextUtils.TruncateAt.END);add(info,locationDetail);fill(row,info);row.addView(centered("‹",26,GREEN,true));add(location,row);add(content,location);
+        gap(content,7);
         LinearLayout tunnel=card();tunnel.setBackground(glassRipple(19));LinearLayout r=horizontal();NavIcon shield=new NavIcon(2,GREEN);shield.setBackground(shape(0xffE0EEE3,14));r.addView(shield,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        LinearLayout ti=stack();ti.setPadding(dp(10),0,dp(10),0);add(ti,label("برنامه‌های ایرانی",15,TEXT,true));excluded=label("در حال بررسی…",11,MUTED,false);add(ti,excluded);fill(r,ti);r.addView(centered("‹",26,GREEN,true));add(tunnel,r);tunnel.setOnClickListener(v->showTab(2));tunnel.setFocusable(true);add(body,tunnel);
+        LinearLayout ti=stack();ti.setPadding(dp(10),0,dp(10),0);add(ti,label("برنامه‌های ایرانی",15,TEXT,true));excluded=label("در حال بررسی…",11,MUTED,false);add(ti,excluded);fill(r,ti);r.addView(centered("‹",26,GREEN,true));add(tunnel,r);tunnel.setOnClickListener(v->showTab(2));tunnel.setFocusable(true);add(content,tunnel);
     }
     private LinearLayout statTile(String title,String arrow,boolean down){
         LinearLayout tile=stack();tile.setPadding(dp(9),dp(4),dp(9),dp(4));
@@ -294,6 +297,61 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     }
     private void section(String title,String subtitle){add(body,label(title,25,TEXT,true));if(subtitle!=null){gap(body,4);add(body,label(subtitle,12,MUTED,false));}gap(body,14);}
     private static final int PICK_WIRE=101, ALLOW_WIRE=102;
+    private RayUi ray;
+    private boolean showingRay;
+    private int rayPolicy;
+    private long launchingRayUntil;
+    private TextView rayTab;
+
+    String rayKey() {
+        return selectedId!=null && selectedId.startsWith("ray:") ? selectedId.substring(4) : null;
+    }
+    boolean vpnActive() { return isRunning() || showingRay || WireService.current!=null; }
+
+    void rayChanged(boolean edited) {
+        if (edited) { serverPage=0; restorePage=-1; }
+        for(String id:ray.names().keySet())pingCache.remove(id);
+        if (rayKey()!=null && !ray.names().containsKey(selectedId) && !showingRay) {
+            selectedId=null;
+            getPreferences(MODE_PRIVATE).edit().remove("selected").apply();
+        }
+        serverSignature=null;
+        refresh();
+        ray.poll();
+    }
+
+    void launchRay(String key) {
+        if(vpnActive() || !key.equals(rayKey()))return;
+        if(autoIran&&!catalogReady){requestConnection();return;}
+        try {
+            Set<String> plan=effective();
+            startForegroundService(new Intent(this,RayService.class).setAction("connect")
+                    .putExtra("node",key).putStringArrayListExtra("direct",new ArrayList<>(plan)));
+            launchingRayUntil=android.os.SystemClock.elapsedRealtime()+5000;
+            showingRay=true; rayPolicy=plan.hashCode();
+            level=ConnectionStatus.LEVEL_START;
+            renderState();
+        } catch(RuntimeException e) { message("شروع سرویس V2Ray ممکن نشد"); }
+    }
+
+    void rayStatus(Bundle state) {
+        String key=state.getString("key");
+        if(key==null) {
+            if(showingRay && android.os.SystemClock.elapsedRealtime()>=launchingRayUntil){
+                showingRay=false;level=openLevel;bytesIn=bytesOut=observedConnectedAt=0;
+                refresh();renderState();
+            }
+            return;
+        }
+        launchingRayUntil=0;
+        showingRay=true;
+        rayPolicy=state.getInt("policy");
+        if(!("ray:"+key).equals(selectedId)){selectedId="ray:"+key;refresh();}
+        observedConnectedAt=state.getLong("started");
+        level=observedConnectedAt>0?ConnectionStatus.LEVEL_CONNECTED:ConnectionStatus.LEVEL_START;
+        renderState();
+    }
+
     private WireProfiles wires;
     private Map<String,String> wireNames=Collections.emptyMap();
     private TextView protocol;
@@ -303,8 +361,8 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
 
     private boolean wireSelected(){return selectedId!=null && wireNames.containsKey(selectedId);}
     private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    private void selectProfile(String id){
-        if(isRunning() || WireService.current!=null){message("ابتدا اتصال فعلی را قطع کنید.");return;}
+    void selectProfile(String id){
+        if(vpnActive() || permissionId!=null || ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
         queuedConnectId=null;
         selectedId=id;selected=null;
         for(VpnProfile p:cachedProfiles)if(p.getUUIDString().equals(id)){selected=p;break;}
@@ -360,6 +418,8 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         WireService.Session s=WireService.current;
         if(s!=null){s.stop();syncWire();return;}
         if(showingWire){syncWire();return;}
+        if(showingRay){try{startService(new Intent(this,RayService.class).setAction("stop"));launchingRayUntil=0;}catch(RuntimeException e){message("قطع V2Ray ممکن نشد");}return;}
+        if(!isRunning()&&rayKey()!=null){ray.connect();return;}
         if(isRunning()||!wireSelected()){toggle();return;}
         if(permissionId!=null)return;
         try{
@@ -387,12 +447,12 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         renderState();
         if(level!=ConnectionStatus.LEVEL_CONNECTED){
             String text=s.stopping?"در حال قطع اتصال…":s.up?"در انتظار پاسخ سرور":"در حال اتصال…";
-            status.setText(text);statusDot.setText("●  "+text);
-            if(s.up&&!s.stopping)heroHint.setText("یک سایت باز کنید · برای قطع لمس کنید");
+            status.setText(text);statusDot.setText("●  "+Protocol.of(selectedId).label);
+            if(s.up&&!s.stopping){heroHint.setText("در انتظار نخستین پاسخ WireGuard؛ یک سایت باز کنید.");heroHint.setVisibility(View.VISIBLE);}
         }
     }
     private final java.util.concurrent.ThreadPoolExecutor pingPool=new java.util.concurrent.ThreadPoolExecutor(
-            6,6,0,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<>());
+            8,8,0,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<>());
     private static final long PING_TTL=30000;
     private static final class PingSample {
         final ServerLatency.Result result;final long timestamp;
@@ -459,9 +519,12 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             pingTasks.add(pingPool.submit(()->{
                 ServerLatency.Result result=null;
                 try{
-                    Endpoint e=endpoint(id,profile);
-                    if(Thread.currentThread().isInterrupted())return;
-                    if(e!=null)result=ServerLatency.measure(e.host,e.port);
+                    if(id.startsWith("ray:"))result=ray.ping(id);
+                    else {
+                        Endpoint e=endpoint(id,profile);
+                        if(Thread.currentThread().isInterrupted())return;
+                        if(e!=null)result=ServerLatency.measure(e.host,e.port);
+                    }
                 }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}
                 catch(Exception|LinkageError ignored){}
                 final ServerLatency.Result sample=result;
@@ -478,7 +541,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         browseProtocol=protocol;serverPage=0;renderServers();
     }
     private void styleTab(TextView button,String title,int count,boolean active){
-        button.setText(title+"   "+count);button.setSelected(active);
+        button.setText(title+" "+count);button.setSelected(active);
         button.setBackground(active?gradient(BLUE,0xff287A57,15):ripple(Color.TRANSPARENT,15));
         button.setTextColor(active?Color.WHITE:MUTED);
         button.setElevation(active?dp(2):0);
@@ -498,18 +561,20 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         if(!shortScreen){add(body,title);gap(body,8);}
         LinearLayout tabs=horizontal();tabs.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         tabs.setBackground(shape(0xffE7EBE2,18));pad(tabs,4);
-        ovpnTab=centered("OpenVPN",12,BLUE,true);wireTab=centered("WireGuard",12,BLUE,true);warpTab=centered("WARP",12,BLUE,true);
+        ovpnTab=centered("OpenVPN",11,BLUE,true);rayTab=centered("V2Ray",11,BLUE,true);wireTab=centered("WireGuard",11,BLUE,true);warpTab=centered("WARP",11,BLUE,true);
         ovpnTab.setOnClickListener(v->changeProtocol(Protocol.OPENVPN));
+        rayTab.setOnClickListener(v->changeProtocol(Protocol.V2RAY));
         wireTab.setOnClickListener(v->changeProtocol(Protocol.WIREGUARD));
         warpTab.setOnClickListener(v->changeProtocol(Protocol.WARP));
-        for(TextView button:new TextView[]{ovpnTab,wireTab,warpTab}){
-            button.setSingleLine();button.setTextDirection(View.TEXT_DIRECTION_LTR);
+        for(TextView button:new TextView[]{ovpnTab,rayTab,wireTab,warpTab}){
+            button.setSingleLine();button.setEllipsize(TextUtils.TruncateAt.END);button.setTextDirection(View.TEXT_DIRECTION_LTR);
             tabs.addView(button,new LinearLayout.LayoutParams(0,dp(shortScreen?36:44),1));
         }
         add(body,tabs);gap(body,shortScreen?4:10);
         importButton=centered("",14,BLUE,true);importButton.setBackground(glassRipple(16));
         importButton.setOnClickListener(v->{
-            if(browseProtocol.encrypted()){
+            if(browseProtocol==Protocol.V2RAY)ray.menu();
+            else if(browseProtocol.encrypted()){
                 importProtocol=browseProtocol;
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK_WIRE);
@@ -546,7 +611,8 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         int rowHeight=dp(76+Math.max(0,getResources().getConfiguration().fontScale-1)*24);
         Map<String,String> labels=new LinkedHashMap<>();
         Map<String,VpnProfile> profiles=new HashMap<>();
-        if(browseProtocol.encrypted()){
+        if(browseProtocol==Protocol.V2RAY)labels.putAll(ray.names());
+        else if(browseProtocol.encrypted()){
             List<String> ids=new ArrayList<>(wireNames.keySet());
             ids.sort(Comparator.comparing(wireNames::get,String.CASE_INSENSITIVE_ORDER));
             for(String id:ids)if(Protocol.of(id)==browseProtocol)labels.put(id,wireNames.get(id));
@@ -558,15 +624,16 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         int pagesCount=Math.max(1,(labels.size()+rowsPerPage-1)/rowsPerPage);
         if(restorePage>=0&&available>0&&timerVisible){serverPage=restorePage;restorePage=-1;}
         serverPage=Math.max(0,Math.min(pagesCount-1,serverPage));
-        String signature=browseProtocol+"|"+serverPage+"|"+available+"|"+selectedId+"|"+labels+"|"+cachedProfiles.size()+"|"+wireNames.size();
+        String signature=browseProtocol+"|"+serverPage+"|"+available+"|"+selectedId+"|"+labels+"|"+cachedProfiles.size()+"|"+wireNames.size()+"|"+ray.names().size();
         if(signature.equals(serverSignature))return;
         serverSignature=signature;
         int wireCount=0,warpCount=0;
         for(String id:wireNames.keySet())if(Protocol.of(id)==Protocol.WARP)warpCount++;else wireCount++;
         styleTab(ovpnTab,"OpenVPN",cachedProfiles.size(),browseProtocol==Protocol.OPENVPN);
+        styleTab(rayTab,"V2Ray",ray.names().size(),browseProtocol==Protocol.V2RAY);
         styleTab(wireTab,"WireGuard",wireCount,browseProtocol==Protocol.WIREGUARD);
         styleTab(warpTab,"WARP",warpCount,browseProtocol==Protocol.WARP);
-        importButton.setText(browseProtocol.encrypted()?"＋   افزودن فایل .conf":"＋   افزودن فایل .ovpn");
+        importButton.setText(browseProtocol==Protocol.V2RAY?"＋  افزودن لینک یا اشتراک":browseProtocol.encrypted()?"＋  افزودن فایل .conf":"＋  افزودن فایل .ovpn");
         pasteButton.setVisibility(browseProtocol.encrypted()?View.VISIBLE:View.GONE);
         pager.setVisibility(pagesCount>1?View.VISIBLE:View.GONE);
         pageLabel.setText((serverPage+1)+" از "+pagesCount);
@@ -574,7 +641,8 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         previousPage.setAlpha(previousPage.isEnabled()?1f:.38f);nextPage.setAlpha(nextPage.isEnabled()?1f:.38f);
         serverRows.removeAllViews();badges.clear();visibleOvpn.clear();
         if(labels.isEmpty()){
-            TextView empty=centered("هنوز حسابی در این سربرگ ندارید",14,MUTED,false);
+            TextView empty=centered(browseProtocol==Protocol.WARP?"کانفیگ شخصی WARP را از فایل .conf یا متن وارد کنید.":browseProtocol==Protocol.V2RAY?"لینک VLESS، VMess، Trojan، Shadowsocks یا اشتراک را اضافه کنید.":"هنوز حسابی در این سربرگ ندارید",12,MUTED,false);
+            empty.setPadding(dp(12),dp(5),dp(12),dp(5));
             empty.setBackground(glass(18));serverRows.addView(empty,new LinearLayout.LayoutParams(-1,dp(68)));
         }
         int start=serverPage*rowsPerPage,index=0;
@@ -582,13 +650,15 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             if(index++<start)continue;
             if(index>start+rowsPerPage)break;
             String id=entry.getKey();
-            if(!browseProtocol.encrypted())visibleOvpn.put(id,profiles.get(id));
+            if(browseProtocol==Protocol.OPENVPN)visibleOvpn.put(id,profiles.get(id));
             serverCard(id,entry.getValue(),Math.min(rowHeight,Math.max(dp(56),available-(paged?dp(40):0))));
         }
         measureServers();
     }
     private void serverCard(String id,String name,int height){
-        CountryParser.Country country=CountryParser.parse(name);
+        int separator=id.startsWith("ray:")?name.indexOf("  ·  "):-1;
+        String kind=separator<0?null:name.substring(0,separator);
+        CountryParser.Country country=CountryParser.parse(separator<0?name:name.substring(separator+5));
         boolean chosen=id.equals(selectedId);
         LinearLayout row=horizontal();row.setPadding(dp(9),0,dp(7),0);
         GradientDrawable bg=chosen?gradient(0xffE8F3E9,0xffFFFFFF,18):glass(18);
@@ -602,8 +672,8 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         LinearLayout text=stack();
         TextView title=label(country.name,15,chosen?BLUE:TEXT,true);
         title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);title.setGravity(Gravity.RIGHT);add(text,title);
-        if(!country.code.isEmpty()){
-            TextView raw=label(country.raw,11,MUTED,false);
+        if(kind!=null||!country.code.isEmpty()){
+            TextView raw=label(kind==null?country.raw:country.code.isEmpty()?kind:kind+" · "+country.raw,11,MUTED,false);
             raw.setSingleLine();raw.setEllipsize(TextUtils.TruncateAt.MIDDLE);raw.setGravity(Gravity.RIGHT);
             raw.setTextDirection(View.TEXT_DIRECTION_LTR);gap(text,3);add(text,raw);
         }
@@ -615,11 +685,11 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         TextView check=centered(chosen?"✓":"○",18,chosen?Color.WHITE:MUTED,true);
         check.setTypeface(Typeface.DEFAULT_BOLD);check.setBackground(shape(chosen?BLUE:Color.TRANSPARENT,20));
         row.addView(check,new LinearLayout.LayoutParams(dp(24),dp(24)));
-        if(browseProtocol.encrypted()){
+        if(browseProtocol!=Protocol.OPENVPN){
             TextView more=centered("⋮",23,MUTED,true);more.setTypeface(Typeface.DEFAULT_BOLD);
             more.setContentDescription("مدیریت "+country.raw);
             more.setBackground(ripple(Color.TRANSPARENT,14));
-            more.setOnClickListener(v->confirmDelete(id,country.raw));
+            more.setOnClickListener(v->{if(id.startsWith("ray:"))ray.manage(id);else confirmDelete(id,country.raw);});
             row.addView(more,new LinearLayout.LayoutParams(dp(32),dp(48)));
         }
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,height-dp(7));
@@ -628,7 +698,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private void confirmDelete(String id,String name){
         new AlertDialog.Builder(this).setTitle("حذف حساب "+Protocol.of(id).label+"؟").setMessage(name)
             .setNegativeButton("لغو",null).setPositiveButton("حذف",(dialog,which)->{
-                if(isRunning()||WireService.current!=null){message("ابتدا اتصال فعلی را قطع کنید.");return;}
+                if(vpnActive()||permissionId!=null||ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
                 wires.remove(id);pingCache.remove(id);wireEndpoints.remove(id);
                 if(id.equals(selectedId)){
                     selectedId=null;queuedConnectId=null;
@@ -720,7 +790,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             loadAppCatalog(force);return;
         }
         String requested=queuedConnectId;queuedConnectId=null;updateControls();
-        if(requested!=null&&timerVisible&&!isRunning()&&(selected!=null||wireSelected())&&requested.equals(selectedId)){
+        if(requested!=null&&timerVisible&&!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId)){
             if(catalogReady||!autoIran)dispatchConnection();
             else Toast.makeText(this,"فهرست اولیه آماده نشد؛ دوباره تلاش کنید یا انتخاب خودکار را خاموش کنید.",Toast.LENGTH_LONG).show();
         }
@@ -743,7 +813,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         autoIran=enabled;savePolicy();filterApps();updateControls();
         if(!enabled&&queuedConnectId!=null){
             String requested=queuedConnectId;queuedConnectId=null;updateControls();
-            if(timerVisible&&!isRunning()&&(selected!=null||wireSelected())&&requested.equals(selectedId))dispatchConnection();
+            if(timerVisible&&!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId))dispatchConnection();
         }
     }
     private Switch autoSwitch;
@@ -806,14 +876,14 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         LinearLayout connection=card();connection.setPadding(0,dp(2),0,dp(2));
         settingsTile(connection,5,"گزارش اتصال و خطاها","مشاهده گزارش OpenVPN",v->openLogs());tileDivider(connection);
         settingsTile(connection,6,"تنظیمات پیشرفته پروفایل","ویرایش پروفایل OpenVPN",v->{if(selected==null)showTab(1);else startActivity(new Intent(this,VPNPreferences.class).putExtra(getPackageName()+".profileUUID",selected.getUUIDString()));});tileDivider(connection);
-        settingsTile(connection,7,"مدیریت پروفایل‌ها","مدیریت OpenVPN · حذف WireGuard و WARP در سرورها",v->startActivity(new Intent(this,MainActivity.class)));add(list,connection);gap(list,17);
+        settingsTile(connection,7,"مدیریت پروفایل‌ها","مدیریت OpenVPN؛ سایر پروفایل‌ها در سرورها",v->startActivity(new Intent(this,MainActivity.class)));add(list,connection);gap(list,17);
         add(list,label("سیستم و حریم خصوصی",12,MUTED,true));gap(list,7);
         LinearLayout system=card();system.setPadding(0,dp(2),0,dp(2));
         settingsTile(system,4,"تنظیمات VPN اندروید","مجوز و تنظیمات سیستمی اتصال",v->{try{startActivity(new Intent(android.provider.Settings.ACTION_VPN_SETTINGS));}catch(Exception e){Toast.makeText(this,"تنظیمات VPN در سیستم در دسترس نیست.",Toast.LENGTH_SHORT).show();}});tileDivider(system);
         settingsTile(system,2,"تقسیم تونل","مدیریت برنامه‌ها با اینترنت مستقیم",v->showTab(2));tileDivider(system);
         settingsTile(system,6,"بازخوانی فهرست برنامه‌ها","تشخیص مجدد؛ بدون قطع اتصال",v->{loadAppCatalog(true);showTab(2);});add(list,system);gap(list,13);
         LinearLayout c=card();add(c,label("اتصال مستقیم برنامه‌ها",14,TEXT,true));gap(c,5);add(c,label("در صورت فعال بودن گزینه مسدودسازی اتصال بدون VPN در اندروید، برنامه‌های مستثنا ممکن است اینترنت نداشته باشند.",11,MUTED,false));add(list,c);gap(list,14);
-        add(list,centered("Javan VPN  ·  2.0.0",11,MUTED,false));
+        add(list,centered("Javan VPN  ·  2.1.0",11,MUTED,false));
     }
     private void settingsTile(LinearLayout parent,int icon,String title,String subtitle,View.OnClickListener click){
         LinearLayout row=horizontal();row.setPadding(dp(12),dp(10),dp(12),dp(10));row.setMinimumHeight(dp(60));row.setBackground(ripple(Color.TRANSPARENT,16));
@@ -841,14 +911,14 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         private final RectF arc=new RectF();private Shader glowOn,glowOff,centerOn,centerOff;
         PowerView(){super(JavanHomeActivity.this);}
         @Override protected void onSizeChanged(int w,int h,int ow,int oh){
-            float x=w/2f,y=h/2f,r=Math.min(x,y)/2f;if(r<=0)return;
+            float x=w/2f,y=h/2f,r=Math.min(x,y)*.97f;if(r<=0)return;
             glowOn=new RadialGradient(x,y,r,new int[]{0x60A2E8C3,0x24A2E8C3,0x00A2E8C3},null,Shader.TileMode.CLAMP);
             glowOff=new RadialGradient(x,y,r,new int[]{0x45FFFFFF,0x13FFFFFF,0x00FFFFFF},null,Shader.TileMode.CLAMP);
             centerOn=new LinearGradient(x-r,y-r,x+r,y+r,new int[]{0xffAEF4C9,0xff62CE97,0xff35A973},null,Shader.TileMode.CLAMP);
             centerOff=new LinearGradient(x-r,y-r,x+r,y+r,new int[]{0xffF6F6E9,0xffE7EEE0,0xffB9C9B9},null,Shader.TileMode.CLAMP);
         }
         @Override protected void onDraw(Canvas c) {
-            super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)/2f;if(r<=0)return;
+            super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.97f;if(r<=0)return;
             boolean on=level==ConnectionStatus.LEVEL_CONNECTED,busy=isBusy()||queuedConnectId!=null;
             long time=android.os.SystemClock.uptimeMillis();float phase=(time%2200L)/2200f;
             boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -861,7 +931,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             }
             p.setStyle(Paint.Style.FILL);p.setShader(on?centerOn:centerOff);c.drawCircle(x,y,r*.71f,p);p.setShader(null);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.2f));p.setColor(0xA8FFFFFF);c.drawCircle(x,y,r*.70f,p);
-            float a=r*.26f;arc.set(x-a,y-a,x+a,y+a);p.setStrokeWidth(dp(4.5f));p.setColor(0xff184D38);
+            float a=r*.26f;arc.set(x-a,y-a,x+a,y+a);p.setStrokeWidth(dp(5.5f));p.setColor(0xff184D38);
             c.drawArc(arc,-48,276,false,p);c.drawLine(x,y-r*.36f,x,y-r*.07f,p);
             if(busy){p.setStrokeWidth(dp(3));p.setColor(0xffFAD394);float ring=r*.84f;arc.set(x-ring,y-ring,x+ring,y+ring);
                 c.drawArc(arc,animate?(time%1100)*360f/1100f:-90,100,false,p);}
@@ -873,7 +943,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private void openLogs(){startActivity(new Intent(this,LogWindow.class));}
     private List<VpnProfile> profileList(){ProfileManager pm=ProfileManager.getInstance(this);pm.refreshVPNList(this);List<VpnProfile> all=new ArrayList<>(pm.getProfiles());all.sort(Comparator.comparing(p->p.mName==null?"":p.mName,String.CASE_INSENSITIVE_ORDER));return all;}
     private void showProfiles(){showTab(1);}
-    @Override protected void onResume() { super.onResume(); serverSignature=null;timerVisible=true;for(VpnProfile p:cachedProfiles)pingCache.remove(p.getUUIDString());refresh();if(!catalogChecked&&!catalogLoading)loadAppCatalog();timerHandler.removeCallbacks(timerTick);timerTick.run(); }
+    @Override protected void onResume() { super.onResume(); ray.poll(); serverSignature=null;timerVisible=true;refresh();if(!catalogChecked&&!catalogLoading)loadAppCatalog();timerHandler.removeCallbacks(timerTick);timerTick.run(); }
     @Override protected void onStart() { super.onStart(); listening=true; VpnStatus.addStateListener(this); VpnStatus.addByteCountListener(this); }
     @Override protected void onStop() { listening=false; VpnStatus.removeStateListener(this); VpnStatus.removeByteCountListener(this); super.onStop(); }
     @Override protected void onPause(){timerVisible=false;stopMeasurements();queuedConnectId=null;timerHandler.removeCallbacks(timerTick);super.onPause();}
@@ -882,9 +952,9 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         List<VpnProfile> all=profileList();loadPolicy(all);selected=null;
         wireNames=wires.names();
         if(WireService.current!=null)selectedId=WireService.current.id;
-        else if(activeId!=null&&isRunning()&&!showingWire)selectedId=activeId;
+        else if(activeId!=null&&isRunning()&&!showingWire&&!showingRay)selectedId=activeId;
         for(VpnProfile p:all)if(p.getUUIDString().equals(selectedId))selected=p;
-        if(!wireSelected()&&selected==null){
+        if(rayKey()==null&&!wireSelected()&&selected==null){
             selectedId=null;
             getPreferences(MODE_PRIVATE).edit().remove("selected").apply();
         }
@@ -897,16 +967,26 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     }
     private void updateControls() {
         if(locationName==null)return;
-        boolean wg=wireSelected(),has=wg||selected!=null;
+        boolean wg=wireSelected(),isRay=rayKey()!=null,has=wg||selected!=null||isRay;
         String protocolName=Protocol.of(selectedId).label;protocol.setText(has?protocolName:"VPN");
-        CountryParser.Country country=CountryParser.parse(wg?wireNames.get(selectedId):has?selected.mName:null);locationName.setText(has?country.name:"انتخاب سرور");locationFlag.setText(has&&!country.flag.isEmpty()?country.flag:"◎");
-        locationDetail.setText(wg?(protocolName+"  ·  "+country.raw):has?(!country.code.isEmpty()?country.raw:"OpenVPN  ·  تغییر سرور"):"هنوز سروری وارد نشده است");
+        String source=wg?wireNames.get(selectedId):isRay?ray.names().getOrDefault(selectedId,"V2Ray"):selected!=null?selected.mName:null;
+        int sep=isRay&&source!=null?source.indexOf("  ·  "):-1;
+        CountryParser.Country country=CountryParser.parse(sep<0?source:source.substring(sep+5));
+        locationName.setText(has?country.name:"انتخاب سرور");locationFlag.setText(has&&!country.flag.isEmpty()?country.flag:"◎");
+        locationDetail.setText(has?protocolName+"  ·  "+(sep<0?country.raw:source):"هنوز سروری وارد نشده است");
+        if(engineButtons!=null)for(Protocol engine:Protocol.values()){
+            TextView button=engineButtons[engine.ordinal()];if(button==null)continue;
+            boolean active=has&&Protocol.of(selectedId)==engine;
+            button.setBackground(active?ripple(BLUE_SOFT,12):ripple(Color.TRANSPARENT,12));button.setTextColor(active?BLUE:MUTED);button.setSelected(active);
+        }
         Set<String> plan=displayPlan();boolean pending=isRunning()&&selected!=null&&!plan.equals(selected.mAllowedAppsVpn);
+        if(showingRay)pending=rayPolicy!=plan.hashCode();
         if(WireService.current!=null)pending=!plan.equals(WireService.current.direct);
         excluded.setText(catalogReady?plan.size()+" برنامه · "+(pending?"در انتظار اتصال مجدد":catalogLoading?"فهرست ذخیره‌شده؛ اتصال آماده":autoIran?"اتصال مستقیم خودکار":"اتصال مستقیم"):(autoIran?"آماده‌سازی اولیه":"انتخاب خودکار خاموش است"));
         updateSplitCount();if(splitNotice!=null)splitNotice.setVisibility(isRunning()?View.VISIBLE:View.GONE);
-        if(queuedConnectId!=null)heroHint.setText("اتصال پس از آماده‌سازی اولیه · لمس برای لغو");
-        else if(!isRunning())heroHint.setText(level==ConnectionStatus.LEVEL_AUTH_FAILED?"اطلاعات ورود را بررسی کنید":has?"برای اتصال لمس کنید":"ابتدا یک سرور انتخاب کنید");
+        if(queuedConnectId!=null){heroHint.setText("در حال آماده‌سازی اولیه؛ می‌توانید لغو کنید.");heroHint.setVisibility(View.VISIBLE);}
+        else if(level==ConnectionStatus.LEVEL_AUTH_FAILED){heroHint.setText("اطلاعات ورود را بررسی کنید.");heroHint.setVisibility(View.VISIBLE);}
+        else heroHint.setVisibility(View.GONE);
         connectAction.setText(isRunning()?"قطع اتصال":queuedConnectId!=null?"لغو":has?"اتصال":"انتخاب سرور");
         power.invalidate();
     }
@@ -932,9 +1012,9 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         }
     }
     private void requestConnection(){
-        if(!isRunning()&&(selected!=null||wireSelected())&&autoIran&&!catalogReady){
+        if(!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&autoIran&&!catalogReady){
             if(queuedConnectId!=null){queuedConnectId=null;updateControls();return;}
-            queuedConnectId=wireSelected()?selectedId:selected.getUUIDString();
+            queuedConnectId=selectedId;
             if(!catalogLoading)loadAppCatalog();
             updateControls();return;
         }
@@ -958,7 +1038,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         runOnUiThread(()->{
             if(!listening)return;
             openLevel=newLevel;
-            if(WireService.current!=null||showingWire)return;
+            if(WireService.current!=null||showingWire||showingRay)return;
             level=newLevel;renderState();
         });
     }
@@ -976,19 +1056,20 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
                 case UNKNOWN_LEVEL:value="آماده اتصال";break;
                 default:value="در حال اتصال…";
             }
+            if(showingRay&&newLevel==ConnectionStatus.LEVEL_CONNECTED)value="تونل V2Ray فعال است";
             status.setText(value);status.setTextColor(newLevel==ConnectionStatus.LEVEL_CONNECTED?MINT:Color.WHITE);
             connectAction.setText(isRunning()?"قطع اتصال":queuedConnectId!=null?"لغو":"اتصال");
-            statusDot.setText(newLevel==ConnectionStatus.LEVEL_CONNECTED?"●   اتصال برقرار است":isBusy()?"●   در حال برقراری اتصال":"●   VPN غیرفعال");
+            statusDot.setText(newLevel==ConnectionStatus.LEVEL_CONNECTED?"●  "+Protocol.of(selectedId).label:isBusy()?"●  در حال اتصال":"●  غیرفعال");
             statusDot.setTextColor(newLevel==ConnectionStatus.LEVEL_CONNECTED?GREEN:isBusy()?AMBER:RED);
             statusDot.setBackground(shape(newLevel==ConnectionStatus.LEVEL_CONNECTED?0xffDDF4E6:isBusy()?0xffFFF1DB:0xffF8E8E3,20));
-            heroHint.setText(isRunning()?"برای قطع اتصال لمس کنید":newLevel==ConnectionStatus.LEVEL_AUTH_FAILED?"اطلاعات ورود را بررسی کنید":"برای اتصال لمس کنید");
-            traffic.setText(newLevel==ConnectionStatus.LEVEL_CONNECTED?String.format(Locale.US,"↓ %.2f MB     ↑ %.2f MB",bytesIn/1048576.0,bytesOut/1048576.0):"↓  —     ↑  —");
+
+            traffic.setText(!showingRay&&newLevel==ConnectionStatus.LEVEL_CONNECTED?String.format(Locale.US,"↓ %.2f MB     ↑ %.2f MB",bytesIn/1048576.0,bytesOut/1048576.0):"↓  —     ↑  —");
             if(splitNotice!=null)splitNotice.setVisibility(isRunning()?View.VISIBLE:View.GONE);
             updateControls();
     }
     @Override public void setConnectedVPN(String uuid) {runOnUiThread(()->{activeId=uuid;if(uuid!=null&&listening)refresh();});}
     @Override public void updateByteCount(long in,long out,long diffIn,long diffOut) {
-        runOnUiThread(()->{if(listening&&WireService.current==null&&level==ConnectionStatus.LEVEL_CONNECTED){bytesIn=in;bytesOut=out;if(traffic!=null)traffic.setText(String.format(Locale.US,"↓ %.2f MB     ↑ %.2f MB",in/1048576.0,out/1048576.0));}});
+        runOnUiThread(()->{if(listening&&!showingRay&&WireService.current==null&&level==ConnectionStatus.LEVEL_CONNECTED){bytesIn=in;bytesOut=out;if(traffic!=null)traffic.setText(String.format(Locale.US,"↓ %.2f MB     ↑ %.2f MB",in/1048576.0,out/1048576.0));}});
     }
 }
 

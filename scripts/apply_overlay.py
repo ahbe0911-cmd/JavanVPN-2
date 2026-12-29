@@ -38,11 +38,12 @@ def apply(upstream):
     g = exactly(g, '                productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")',
                 '                if (project.hasProperty("keystoreFile")) productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")')
     g = exactly(g, "minSdk = 23", "minSdk = 26")
-    g = exactly(g, "versionCode = 225", "versionCode = 234")
-    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.0.0"')
+    g = exactly(g, "versionCode = 225", "versionCode = 237")
+    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.1.0"')
     g = exactly(g, "    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
     g = exactly(g, "dependencies {", """dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    uiImplementation(files("libs/libXray.aar"))
     uiImplementation("com.wireguard.android:tunnel:1.0.20260102")""")
     m = exactly(m, 'android:allowBackup="true"', 'android:allowBackup="false"')
     m = exactly(m, 'android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/javan_vpn_icon"')
@@ -51,6 +52,17 @@ def apply(upstream):
     for category in ("android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER"):
         u = exactly(u, f'<category android:name="{category}" />', "")
     u = exactly(u, '<application android:banner="@mipmap/banner_tv">', '''<application android:banner="@mipmap/banner_tv">
+        <provider android:name=".javan.RayProvider" android:process=":xray"
+            android:authorities="${applicationId}.xray" android:exported="false" />
+        <service android:name=".javan.RayService" android:process=":xray" android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn" />
+            <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
+        </service>
+        <service android:name=".javan.RayRefreshJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".javan.WireService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

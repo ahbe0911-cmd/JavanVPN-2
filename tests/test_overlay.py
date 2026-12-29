@@ -20,8 +20,9 @@ class OverlayTests(unittest.TestCase):
         for item in ("IranianAppDetector.effective(direct,detectedUi,forceVpn", "policy_migrated", "final Set<String> draft=effective()", 'prefs.getBoolean("iran_auto",true)', "catalogWorker.submit", "requestConnection()"):
             self.assertIn(item,s)
         home=s.split("private void home(){",1)[1].split("private LinearLayout scrollBody",1)[0]
-        self.assertNotIn("ScrollView",home)
-        self.assertIn("new LinearLayout.LayoutParams(-1,0,1)",home)
+        self.assertIn("scrollBody()",home)
+        self.assertNotIn("heroStage",home)
+        self.assertIn("engineButtons",home)
     def test_ui_navigation_does_not_rebuild_or_scan(self):
         s=(ROOT/"overlay/main/src/ui/java/de/blinkt/openvpn/javan/JavanHomeActivity.java").read_text()
         nav=s.split("private void showTab(int target){",1)[1].split("private void home(){",1)[0]
@@ -55,7 +56,7 @@ class OverlayTests(unittest.TestCase):
         gate=s.split("private void requestConnection(){",1)[1].split("private void refreshTimer",1)[0]
         self.assertIn("autoIran&&!catalogReady",gate)
         self.assertNotIn("||catalogLoading",gate)
-        self.assertIn("queuedConnectId=wireSelected()?selectedId:selected.getUUIDString()",gate)
+        self.assertIn("queuedConnectId=selectedId",gate)
         effective=s.split("private Set<String> effective(){",1)[1].split("private void loadPolicy",1)[0]
         self.assertIn("if(catalogReady)return displayPlan()",effective)
         self.assertNotIn("getInstalledApplications",effective)
@@ -90,15 +91,15 @@ class OverlayTests(unittest.TestCase):
                     bodies.append(re.sub(r"^(?:package|import) .*?;\s*","",part,flags=re.M).replace("public final class IranianAppDetector","final class IranianAppDetector"))
                 combined.write_text("\n".join(dict.fromkeys(imports))+"\n"+"\n".join(bodies))
                 subprocess.run(["java",str(combined)],check=True)
-    def test_three_protocol_callbacks(self):
+    def test_four_protocol_callbacks(self):
         src=ROOT/"overlay/main/src/ui/java/de/blinkt/openvpn/javan"
         home=(src/"JavanHomeActivity.java").read_text()
         for item in ("request==PICK_PROFILE", "new Intent(this,ConfigConverter.class)",
                      "request==PICK_WIRE", "request==ALLOW_WIRE", "expected.equals(selectedId)",
                      "if(isRunning()||!wireSelected()){toggle();return;}",
-                     "if(WireService.current!=null||showingWire)return;",
-                     "listening&&WireService.current==null&&level==ConnectionStatus.LEVEL_CONNECTED",
-                     "WireService.connect(this,selectedId,effective())"):
+                     "if(WireService.current!=null||showingWire||showingRay)return;",
+                     "listening&&!showingRay&&WireService.current==null&&level==ConnectionStatus.LEVEL_CONNECTED",
+                     "WireService.connect(this,selectedId,effective())","ray.connect()","RayService.class).setAction(\"connect\")"):
             self.assertIn(item,home)
         service=(src/"WireService.java").read_text()
         for item in ("State.UP,config","State.DOWN,null","latestHandshakeEpochMillis()","START_NOT_STICKY"):
@@ -108,7 +109,7 @@ class OverlayTests(unittest.TestCase):
         s=(src/"JavanHomeActivity.java").read_text()
         locations=s.split("private void locations(){",1)[1].split("private TextView flagTile",1)[0]
         self.assertNotIn("scrollBody()",locations)
-        for token in ("changeProtocol(Protocol.OPENVPN)", "changeProtocol(Protocol.WIREGUARD)", "changeProtocol(Protocol.WARP)", "rowsPerPage", "nextPage", "previousPage", "country.flag"):
+        for token in ("changeProtocol(Protocol.OPENVPN)", "changeProtocol(Protocol.V2RAY)", "changeProtocol(Protocol.WIREGUARD)", "changeProtocol(Protocol.WARP)", "rowsPerPage", "nextPage", "previousPage", "country.flag"):
             self.assertIn(token,locations)
         self.run_java_source("ServerLatencyTest",[src/"ServerLatency.java",ROOT/"tests/ServerLatencyTest.java"])
     def run_java_source(self, name, paths):
@@ -128,7 +129,7 @@ class OverlayTests(unittest.TestCase):
         self.assertIn("importWire(data.getData(),importProtocol)",s)
         self.assertIn("wires.add(title,new java.io.ByteArrayInputStream(raw),type)",s)
         self.assertIn("wires.add(uri,type)",s)
-        select=s.split("private void selectProfile(String id)",1)[1].split("private void importWire",1)[0]
+        select=s.split("void selectProfile(String id)",1)[1].split("private void importWire",1)[0]
         self.assertNotIn("dispatchConnection()",select)
         self.assertNotIn("requestConnection()",select)
         refresh=s.split("private void refresh() {",1)[1].split("private void updateControls()",1)[0]

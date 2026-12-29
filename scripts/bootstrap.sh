@@ -14,4 +14,8 @@ git -C "$UPSTREAM" checkout --detach FETCH_HEAD
 [[ "$(git -C "$UPSTREAM" rev-parse HEAD)" == "$REV" ]] || { echo "Unexpected upstream revision"; exit 1; }
 git -C "$UPSTREAM" submodule update --init --recursive
 python3 "$ROOT/scripts/apply_overlay.py" "$UPSTREAM"
-
+bash "$ROOT/scripts/xray.sh"
+# The universal APK includes native OpenVPN and Xray libraries for four ABIs.
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  printf '\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8\norg.gradle.workers.max=4\n' >> "$UPSTREAM/gradle.properties"
+fi
