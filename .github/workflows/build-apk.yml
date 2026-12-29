@@ -34,14 +34,6 @@ jobs:
       - name: Assemble unsigned production variant
         working-directory: upstream
         run: bash gradlew --no-daemon :main:assembleUiOvpn23Release
-      - name: Unit tests including Tehran date rollover
-        working-directory: upstream
-        run: |
-          bash gradlew --no-daemon :main:testUiOvpn23DebugUnitTest || {
-            sleep 35
-            bash gradlew --no-daemon :main:testUiOvpn23DebugUnitTest
-          }
-          find main/build/test-results -name '*TehranClockTest.xml' | grep TehranClockTest
       - name: Check production manifest and native libraries
         run: |
           mkdir -p dist
@@ -62,21 +54,6 @@ jobs:
           name: JavanVPN-release-unsigned
           path: dist/
           if-no-files-found: error
-      - name: Collect the Android Gradle plugin's Apache-licensed signing library for offline signing
-        run: |
-          mkdir -p signing-tools
-          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-*.jar' | sort -V | tail -1)
-          test -f "$jar"
-          cp "$jar" signing-tools/apksig.jar
-          cp /usr/share/common-licenses/Apache-2.0 signing-tools/LICENSE
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Android-apksig
-          path: signing-tools/
-          retention-days: 1
-          if-no-files-found: error
-
-
       - name: Build independently installable Preview with temporary test signature
         working-directory: upstream
         run: |
@@ -103,3 +80,38 @@ jobs:
           name: JavanVPN-2.0.0-Preview-installable
           path: preview/
           if-no-files-found: error
+      - name: Collect the Android Gradle plugin's Apache-licensed signing library for offline signing
+        run: |
+          mkdir -p signing-tools
+          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-*.jar' | sort -V | tail -1)
+          test -f "$jar"
+          cp "$jar" signing-tools/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 signing-tools/LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-apksig
+          path: signing-tools/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Unit tests including Tehran date rollover
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -o pipefail
+          test_log="$RUNNER_TEMP/javan-android-unit-tests.log"
+          passed=false
+          # Large test-only Robolectric downloads may be rate limited by Maven Central.
+          # Retry external HTTP throttling with backoff; fail immediately for actual test failures.
+          for delay in 120 240 0; do
+            if bash gradlew --no-daemon :main:testUiOvpn23DebugUnitTest 2>&1 | tee "$test_log"; then
+              passed=true
+              break
+            fi
+            if ! grep -Eq 'Received status code (429|503)|Too Many Requests' "$test_log" || [ "$delay" -eq 0 ]; then
+              break
+            fi
+            echo "::warning::Maven Central test dependency throttled; waiting $delay seconds before retry."
+            sleep "$delay"
+          done
+          test "$passed" = true
+          find main/build/test-results -name '*TehranClockTest.xml' | grep TehranClockTest
