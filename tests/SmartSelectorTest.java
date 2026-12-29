@@ -37,6 +37,20 @@ public final class SmartSelectorTest {
             protocols.add(Protocol.OPENVPN);check(SmartSelector.next(result,tried,protocols,3).id.equals("warp:b"));
             check(new ServerLatency.Target("Example.COM",443).equals(new ServerLatency.Target("example.com",443)));
             check(!new ServerLatency.Target("example.com",443).equals(new ServerLatency.Target("example.com",0)));
+            List<String> many=new ArrayList<>(Arrays.asList("open-fast","ray:fast","wg:fast","warp:fast"));
+            for(int i=0;i<60;i++)many.add("ray:slow/"+i);
+            check(SmartSelector.prioritize(many,"warp:fast").get(0).equals("warp:fast"));
+            long before=System.nanoTime();
+            SmartSelector.Window window=SmartSelector.scanWindow(many,"warp:fast",pool,id->{
+                if(id.contains("slow"))Thread.sleep(3000);else Thread.sleep(25);
+                return new ServerLatency.Result(id.startsWith("wg:")?10:50,true);
+            },(d,t)->{},800,200);
+            check(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-before)<1800);
+            check(window.ranked.size()==4&&window.ranked.get(0).id.equals("wg:fast"));
+            check(window.deferred.size()==60&&window.hasPositive());
+            check(window.ranked.size()+window.deferred.size()==many.size());
+            SmartSelector.Window timeout=SmartSelector.scanWindow(many,null,pool,id->{Thread.sleep(3000);return null;},(d,t)->{},150,50);
+            check(timeout.ranked.isEmpty()&&timeout.deferred.size()==many.size());
             CountDownLatch starting=new CountDownLatch(1),stopped=new CountDownLatch(1);
             Future<?> pending=caller.submit(()->{
                 try{SmartSelector.scan(large,pool,id->{starting.countDown();Thread.sleep(5000);return null;},(d,t)->{});}

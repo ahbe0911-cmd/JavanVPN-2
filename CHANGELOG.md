@@ -1,3 +1,10 @@
+## 2.3.0 — 2026-12-29
+
+- Bounded protocol-interleaved smart probe windows (12 workers, early shortlist, deferred fallback); cache fresh positive endpoints on the same network and prioritize the previous successful account.
+- Tune engine deadlines and verify all native VPN tunnels with HTTPS, with an alternate endpoint.
+- Refined original emerald dashboard, protocol cards, traffic cards, navigation, server tabs and settings.
+- Add Cloudflare One organizational enrollment handoff using the documented mobile URI. Credentials remain in the official Agent; external VPNs are not raced or treated as internal tunnels. Keep local WARP profile import intact.
+
 ## 2.2.0 — 2026-12-29
 
 - Add independent Smart Connect alongside manual selection: scan all imported OpenVPN, Xray, WireGuard and WARP accounts in eight parallel probes, deduplicate targets and rank by latency.

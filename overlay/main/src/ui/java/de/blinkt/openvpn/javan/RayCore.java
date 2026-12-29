@@ -34,7 +34,7 @@ final class RayCore {
         JSONObject config=new JSONObject().put("outbounds",new JSONArray().put(node));
         JSONObject item=new JSONObject().put("xrayJson",config.toString());
         JSONObject payload=new JSONObject().put("configs",new JSONArray().put(item))
-                .put("timeout",4).put("url",SmartHealth.URL_204);
+                .put("timeout",3).put("url",SmartHealth.URL_204);
         JSONArray results=call("pingBatch",payload).getJSONArray("results");
         return results.length()==1&&results.getJSONObject(0).optBoolean("success");
     }

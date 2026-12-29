@@ -8,6 +8,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** One minimal HTTPS request over the Android VPN network, never over a direct fallback. */
 final class SmartHealth {
     static final String URL_204="https://cp.cloudflare.com/generate_204";
+    static final String URL_204_BACKUP="https://www.gstatic.com/generate_204";
     static Network active(Context context){
         try{ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
             return cm==null?null:cm.getActiveNetwork();}catch(RuntimeException e){return null;}
@@ -24,7 +25,7 @@ final class SmartHealth {
             for(Network n:cm.getAllNetworks())if(isVpn(context,n))return true;
             return false;}catch(RuntimeException e){return isVpn(context,active(context));}
     }
-    static boolean verify(Context context){
+    static boolean verify(Context context,boolean alternative){
         Network network=active(context);
         if(!isVpn(context,network))return false;
         HttpsURLConnection connection=null;
@@ -32,8 +33,8 @@ final class SmartHealth {
             ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
             LinkProperties props=cm==null?null:cm.getLinkProperties(network);
             if(props==null||props.getRoutes().stream().noneMatch(RouteInfo::isDefaultRoute))return false;
-            connection=(HttpsURLConnection)network.openConnection(new URL(URL_204));
-            connection.setConnectTimeout(2200);connection.setReadTimeout(2200);
+            connection=(HttpsURLConnection)network.openConnection(new URL(alternative?URL_204_BACKUP:URL_204));
+            connection.setConnectTimeout(1450);connection.setReadTimeout(1800);
             connection.setRequestMethod("GET");connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);connection.setRequestProperty("Cache-Control","no-cache");
             return connection.getResponseCode()==204&&network.equals(active(context))&&isVpn(context,network);

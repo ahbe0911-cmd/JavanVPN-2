@@ -141,8 +141,8 @@ class OverlayTests(unittest.TestCase):
         src=ROOT/"overlay/main/src/ui/java/de/blinkt/openvpn/javan"
         self.run_java_source("SmartSelectorTest",[src/"SmartSelector.java",src/"ServerLatency.java",src/"Protocol.java",ROOT/"tests/SmartSelectorTest.java"])
         home=(src/"JavanHomeActivity.java").read_text()
-        for token in ("اتصال هوشمند","اتصال دستی","ids.addAll(ray.names().keySet())","ids.addAll(wireNames.keySet())",
-                      "SmartSelector.scan(ids,smartWorkers","SmartSelector.next","SmartHealth.verify",
+        for token in ("اتصال هوشمند","اتصال دستی","r.allIds.addAll(ray.names().keySet())","r.allIds.addAll(wireNames.keySet())",
+                      "SmartSelector.scanFast(ids,preferred,smartWorkers","SmartSelector.next","SmartHealth.verify",
                       "SmartPhase.STOPPING","r.stopAck","r.wire.userStopped","restoreManualSelection()",
                       "if(smart!=r||r.phase!=SmartPhase.CONNECTING||destroyed)return;",
                       "if(now>=r.stopNotBefore&&!vpnActive()&&!SmartHealth.hasVisibleVpn(this)"):
@@ -153,6 +153,17 @@ class OverlayTests(unittest.TestCase):
         self.assertIn("getResponseCode()==204",health)
         self.assertIn('call("pingBatch",payload)',(src/"RayCore.java").read_text())
         self.assertIn('manual_stop',(ROOT/"scripts/apply_overlay.py").read_text())
+    def test_organization_warp_handoff_and_fast_windows(self):
+        src=ROOT/"overlay/main/src/ui/java/de/blinkt/openvpn/javan"
+        self.run_java_source("WarpOrganizationTest",[src/"WarpOrganization.java",ROOT/"tests/WarpOrganizationTest.java"])
+        home=(src/"JavanHomeActivity.java").read_text()
+        for token in ("WarpOrganization.enrollment(team)","setPackage(WarpOrganization.PACKAGE)",
+                      "browseProtocol==Protocol.WARP?View.VISIBLE:View.GONE","warp_org_team",
+                      "smartProbeCache","MAX_SCAN_ROUNDS","result.deferred","r.preflightPassed",
+                      "smart_last_success","showWarpOrganization()"):
+            self.assertIn(token,home)
+        self.assertIn("com.cloudflare.cloudflareoneagent",(ROOT/"scripts/apply_overlay.py").read_text())
+
     def test_real_upstream_if_available(self):
         up=ROOT/"upstream"
         if not up.exists(): self.skipTest("Run scripts/bootstrap.sh first for real-source checks")

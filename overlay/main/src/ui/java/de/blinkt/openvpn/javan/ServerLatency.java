@@ -10,7 +10,7 @@ import java.util.regex.*;
 final class ServerLatency {
     private static final Pattern TIME=Pattern.compile("\\btime[=<]\\s*([0-9]+(?:[.,][0-9]+)?)\\s*ms\\b");
     static final int DNS_TIMEOUT_MS=900, TCP_TIMEOUT_MS=850, ICMP_TIMEOUT_MS=1250;
-    private static final ExecutorService DNS=new ThreadPoolExecutor(0,8,30,TimeUnit.SECONDS,
+    private static final ExecutorService DNS=new ThreadPoolExecutor(0,12,30,TimeUnit.SECONDS,
             new SynchronousQueue<>(),r->{Thread t=new Thread(r,"javan-ping-dns");t.setDaemon(true);return t;});
     static final class Target {
         final String host; final int port;

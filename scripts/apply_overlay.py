@@ -38,8 +38,8 @@ def apply(upstream):
     g = exactly(g, '                productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")',
                 '                if (project.hasProperty("keystoreFile")) productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")')
     g = exactly(g, "minSdk = 23", "minSdk = 26")
-    g = exactly(g, "versionCode = 225", "versionCode = 238")
-    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.2.0"')
+    g = exactly(g, "versionCode = 225", "versionCode = 239")
+    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.3.0"')
     g = exactly(g, "    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
     g = exactly(g, "dependencies {", """dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
@@ -51,7 +51,8 @@ def apply(upstream):
     m = exactly(m, 'android:label="@string/app"', 'android:label="${javanAppName}"')
     for category in ("android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER"):
         u = exactly(u, f'<category android:name="{category}" />', "")
-    u = exactly(u, '<application android:banner="@mipmap/banner_tv">', '''<application android:banner="@mipmap/banner_tv">
+    u = exactly(u, '<application android:banner="@mipmap/banner_tv">', '''<queries><package android:name="com.cloudflare.cloudflareoneagent" /></queries>
+    <application android:banner="@mipmap/banner_tv">
         <provider android:name=".javan.RayProvider" android:process=":xray"
             android:authorities="${applicationId}.xray" android:exported="false" />
         <service android:name=".javan.RayService" android:process=":xray" android:exported="false"

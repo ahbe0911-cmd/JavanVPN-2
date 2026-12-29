@@ -42,13 +42,13 @@ jobs:
           apk="${apks[0]}"
           tools=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
           "$tools" dump badging "$apk" > info.txt
-          grep "package: name='ir.javan.vpn' versionCode='238' versionName='2.2.0'" info.txt
+          grep "package: name='ir.javan.vpn' versionCode='239' versionName='2.3.0'" info.txt
           if grep -q application-debuggable info.txt; then exit 1; fi
           unzip -Z1 "$apk" > apk-contents.txt
           grep -Fx "lib/arm64-v8a/libwg-go.so" apk-contents.txt
           grep -Fx "lib/arm64-v8a/libgojni.so" apk-contents.txt
           grep -E '^lib/arm64-v8a/.*ovpn|^lib/arm64-v8a/.*openvpn' apk-contents.txt
-          cp "$apk" dist/JavanVPN-2.2.0-unsigned.apk
+          cp "$apk" dist/JavanVPN-2.3.0-unsigned.apk
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
@@ -67,14 +67,14 @@ jobs:
           test -x "$signer"
           found=0
           while IFS= read -r -d '' apk; do
-            if "$tools" dump badging "$apk" > preview/badging.tmp && grep -q "package: name='ir.javan.vpn.preview' versionCode='238' versionName='2.2.0'" preview/badging.tmp; then
+            if "$tools" dump badging "$apk" > preview/badging.tmp && grep -q "package: name='ir.javan.vpn.preview' versionCode='239' versionName='2.3.0'" preview/badging.tmp; then
               "$signer" verify --verbose "$apk"
               unzip -Z1 "$apk" > preview/apk-contents.tmp
               grep -Fx "lib/arm64-v8a/libwg-go.so" preview/apk-contents.tmp
               grep -Fx "lib/arm64-v8a/libgojni.so" preview/apk-contents.tmp
               grep -E '^lib/arm64-v8a/.*ovpn|^lib/arm64-v8a/.*openvpn' preview/apk-contents.tmp
               rm preview/apk-contents.tmp
-              cp "$apk" preview/JavanVPN-2.2.0-Preview.apk
+              cp "$apk" preview/JavanVPN-2.3.0-Preview.apk
               found=$((found+1))
             fi
           done < <(find upstream/main/build/outputs/apk -type f -name '*.apk' -print0)
@@ -83,7 +83,7 @@ jobs:
           (cd preview && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: JavanVPN-2.2.0-Preview-installable
+          name: JavanVPN-2.3.0-Preview-installable
           path: preview/
           if-no-files-found: error
       - name: Collect the Android Gradle plugin's Apache-licensed signing library for offline signing
