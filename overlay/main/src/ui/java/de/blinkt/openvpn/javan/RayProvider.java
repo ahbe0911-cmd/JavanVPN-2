@@ -38,12 +38,22 @@ public final class RayProvider extends ContentProvider {
             reply.putString("key", RayService.key);
             reply.putLong("started", RayService.started);
             reply.putInt("policy", RayService.policy);
+            reply.putString("userStoppedKey",RayService.userStoppedKey);
             return reply;
         }
+        if ("smartProbe".equals(method)) return smartProbe(old);
         if (args == null) return reply;
         if ("refresh".equals(method)) return refresh(args);
         if (!"update".equals(method)) return reply;
         return mutate(old, args);
+    }
+
+    private synchronized Bundle smartProbe(String key) {
+        Bundle reply=new Bundle();
+        if(key==null||RayService.key!=null)return reply;
+        try{reply.putBoolean("ok",RayCore.smartProbe(RayUi.selected(new RayStore(getContext()).read(),key)));}
+        catch(Exception|LinkageError ignored){}
+        return reply;
     }
 
     private synchronized Bundle mutate(String old, Bundle args) {

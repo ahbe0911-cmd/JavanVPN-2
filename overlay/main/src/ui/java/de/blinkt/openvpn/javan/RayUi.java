@@ -13,7 +13,7 @@ import org.json.*;
 public final class RayUi extends Fragment {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private volatile JSONObject groups = new JSONObject();
-    private boolean busy;
+    private boolean busy,loaded;
     private String pending;
     private boolean diskDirty;
     private boolean observed;
@@ -68,6 +68,8 @@ public final class RayUi extends Fragment {
     private boolean polling;
 
     Map<String,String> names() { return labels; }
+    boolean loading(){return busy;}
+    boolean loaded(){return loaded;}
     String selection() { return host().rayKey(); }
 
     void poll() {
@@ -86,12 +88,22 @@ public final class RayUi extends Fragment {
         });
     }
 
+    ServerLatency.Target target(String id) throws Exception {
+        JSONObject node=selected(groups,id.substring(4));
+        JSONObject settings=node.getJSONObject("settings");
+        JSONArray servers=settings.optJSONArray("vnext");
+        if(servers==null)servers=settings.optJSONArray("servers");
+        JSONObject endpoint=servers==null?settings:servers.getJSONObject(0);
+        JSONObject stream=node.optJSONObject("streamSettings");
+        String transport=stream==null?"":stream.optString("network");
+        String protocol=node.optString("protocol");
+        boolean udp=transport.equalsIgnoreCase("quic")||transport.equalsIgnoreCase("kcp")||
+                protocol.toLowerCase(java.util.Locale.ROOT).startsWith("hysteria")||protocol.equalsIgnoreCase("wireguard");
+        return new ServerLatency.Target(endpoint.getString("address"),udp?0:endpoint.getInt("port"));
+    }
     ServerLatency.Result ping(String id) throws Exception {
-        JSONObject settings = selected(groups,id.substring(4)).getJSONObject("settings");
-        JSONArray servers = settings.optJSONArray("vnext");
-        if (servers == null) servers = settings.optJSONArray("servers");
-        JSONObject endpoint = servers == null ? settings : servers.getJSONObject(0);
-        return ServerLatency.measure(endpoint.getString("address"),endpoint.getInt("port"));
+        ServerLatency.Target target=target(id);
+        return ServerLatency.measure(target.host,target.port);
     }
 
     private void toast(String message) { Toast.makeText(host(), message, Toast.LENGTH_LONG).show(); }
@@ -120,7 +132,7 @@ public final class RayUi extends Fragment {
                     if (!isAdded()) return;
                     busy = false;
 
-                    groups = next;
+                    loaded=true;groups = next;
                     labels.clear();
                     labels.putAll(names);
                     host().rayChanged(id != null);
@@ -141,7 +153,7 @@ public final class RayUi extends Fragment {
 
     void menu() {
         if (busy) { toast("لطفاً تا پایان عملیات صبر کنید"); return; }
-        if (host().vpnActive()) { toast("ابتدا اتصال فعلی را قطع کنید"); return; }
+        if (host().smartBusy() || host().vpnActive()) { toast("ابتدا اتصال فعلی را قطع کنید"); return; }
         if (groups.length()==0) { addLinks(); return; }
         List<String> ids = new ArrayList<>(), labels = new ArrayList<>();
         labels.add("＋  افزودن لینک یا ساب");
@@ -196,7 +208,7 @@ public final class RayUi extends Fragment {
     }
 
     void manage(String key) {
-        if (host().vpnActive() || busy) { toast("ابتدا اتصال را قطع کنید"); return; }
+        if (host().smartBusy() || host().vpnActive() || busy) { toast("ابتدا اتصال را قطع کنید"); return; }
         String[] parts = key.substring(4).split("/");
         String id = parts[0];
         int index = Integer.parseInt(parts[1]);
@@ -206,7 +218,7 @@ public final class RayUi extends Fragment {
         if (node == null) return;
         new AlertDialog.Builder(host()).setTitle(RayStore.label(node, index))
                 .setItems(new String[]{"انتخاب سرور", "مدیریت گروه یا اشتراک", "حذف همین سرور"}, (d,i) -> {
-                    if (host().vpnActive() || busy) return;
+                    if (host().smartBusy() || host().vpnActive() || busy) return;
                     if (i == 0) host().selectProfile(key);
                     else if (i == 1) show(id);
                     else new AlertDialog.Builder(host())
@@ -232,7 +244,7 @@ public final class RayUi extends Fragment {
         }
         AlertDialog.Builder dialog = new AlertDialog.Builder(host()).setTitle(title)
                 .setItems(names, (d,i) -> {
-                    if (host().vpnActive()) return;
+                    if (host().smartBusy() || host().vpnActive()) return;
                     host().selectProfile("ray:" + id + "/" + i);
                 }).setNegativeButton("بازگشت", (d,i) -> menu())
                 .setNeutralButton("حذف", (d,i) -> new AlertDialog.Builder(host())
@@ -260,7 +272,7 @@ public final class RayUi extends Fragment {
     @Override public void onActivityResult(int request, int result, Intent data) {
         String key = pending;
         pending = null;
-        if (result == Activity.RESULT_OK && key != null && key.equals(selection()) && !host().vpnActive())
+        if (result == Activity.RESULT_OK && key != null && key.equals(selection()) && !host().smartBusy() && !host().vpnActive())
             host().launchRay(key);
     }
 }

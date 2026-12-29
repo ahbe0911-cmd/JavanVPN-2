@@ -99,7 +99,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         divider.setMargins(dp(20),0,dp(20),0);root.addView(line,divider);
         updateClock();
     }
-    private final Runnable timerTick=new Runnable(){public void run(){if(!timerVisible)return;updateClock();syncWire();if(showingRay)ray.poll();refreshTimer();timerHandler.postDelayed(this,showingWire&&isBusy()?250:1000);}};
+    private final Runnable timerTick=new Runnable(){public void run(){if(!timerVisible)return;updateClock();syncWire();if(showingRay)ray.poll();smartTick();refreshTimer();timerHandler.postDelayed(this,smartBusy()||showingWire&&isBusy()?250:1000);}};
     private EditText appSearch;
     private ListView appList;
     private AppAdapter appAdapter;
@@ -182,6 +182,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         if(ray==null){ray=new RayUi();getFragmentManager().beginTransaction().add(ray,"ray").commitNow();}
         wires=new WireProfiles(this);if(b!=null)permissionId=b.getString("wg_permission");
         selectedId=getPreferences(MODE_PRIVATE).getString("selected",null);
+        if(b!=null)smartSessionId=b.getString("smart_session");
         String legacy=getPreferences(MODE_PRIVATE).getString("ray",null);
         if(legacy!=null){selectedId="ray:"+legacy;getPreferences(MODE_PRIVATE).edit().remove("ray").putString("selected",selectedId).apply();}
         browseProtocol=Protocol.restore(b==null?null:b.getString("protocol_tab"),b!=null&&b.getBoolean("wire_tab"),selectedId);
@@ -228,7 +229,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         else registerReceiver(packageChanges,changes);
         receiverRegistered=true;
     }
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("ui_tab",tab);out.putString("protocol_tab",browseProtocol.name());out.putString("import_protocol",importProtocol.name());out.putInt("server_page",serverPage);out.putString("wg_permission",permissionId);}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("ui_tab",tab);out.putString("protocol_tab",browseProtocol.name());out.putString("import_protocol",importProtocol.name());out.putInt("server_page",serverPage);out.putString("wg_permission",permissionId);out.putString("smart_session",smartSessionId);}
     private void showTab(int target){
         if(target<0||target>=pages.length)return;
         if(pages[target].getVisibility()==View.VISIBLE)return;
@@ -257,9 +258,11 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(d),dp(d));pp.gravity=Gravity.CENTER;pp.topMargin=dp(5);hero.addView(power,pp);
         power.setContentDescription("اتصال یا قطع VPN");power.setFocusable(true);power.setClickable(true);power.setOnClickListener(v->requestConnection());
         status=centered("آماده اتصال",21,Color.WHITE,true);status.setMaxLines(2);add(hero,status);gap(hero,5);
-        connectAction=centered("اتصال",15,0xff103F34,true);connectAction.setBackground(ripple(0xffDFF7E8,23));
+        connectAction=centered("اتصال دستی",13,0xff103F34,true);connectAction.setBackground(ripple(0xffDFF7E8,23));
         connectAction.setOnClickListener(v->requestConnection());connectAction.setFocusable(true);
-        hero.addView(connectAction,new LinearLayout.LayoutParams(dp(174),dp(44)));
+        LinearLayout connectModes=horizontal();connectModes.setGravity(Gravity.CENTER);connectModes.addView(connectAction,new LinearLayout.LayoutParams(0,dp(46),1));spacer(connectModes,8);
+        smartAction=centered("اتصال هوشمند",13,Color.WHITE,true);smartAction.setBackground(ripple(0xff377F61,23));smartAction.setFocusable(true);smartAction.setOnClickListener(v->startSmart());
+        connectModes.addView(smartAction,new LinearLayout.LayoutParams(0,dp(46),1));add(hero,connectModes);
         heroHint=centered("",11,0xffE1F2E8,false);heroHint.setMaxLines(2);heroHint.setVisibility(View.GONE);add(hero,heroHint);
         gap(content,10);
         LinearLayout engines=horizontal();engines.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);engines.setBackground(glass(15));pad(engines,3);
@@ -311,7 +314,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     void rayChanged(boolean edited) {
         if (edited) { serverPage=0; restorePage=-1; }
         for(String id:ray.names().keySet())pingCache.remove(id);
-        if (rayKey()!=null && !ray.names().containsKey(selectedId) && !showingRay) {
+        if (!smartBusy()&&smartSessionId==null&&rayKey()!=null && !ray.names().containsKey(selectedId) && !showingRay) {
             selectedId=null;
             getPreferences(MODE_PRIVATE).edit().remove("selected").apply();
         }
@@ -336,6 +339,11 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
 
     void rayStatus(Bundle state) {
         String key=state.getString("key");
+        SmartRun run=smart;
+        if(run!=null&&run.phase==SmartPhase.CONNECTING&&run.candidate!=null&&Protocol.of(run.candidate)==Protocol.V2RAY){
+            if(run.candidate.equals("ray:"+key))run.seenEngine=true;
+            if(run.seenEngine&&run.candidate.equals("ray:"+state.getString("userStoppedKey"))){stopSmartAttempt(run,true);}
+        }
         if(key==null) {
             if(showingRay && android.os.SystemClock.elapsedRealtime()>=launchingRayUntil){
                 showingRay=false;level=openLevel;bytesIn=bytesOut=observedConnectedAt=0;
@@ -362,7 +370,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private boolean wireSelected(){return selectedId!=null && wireNames.containsKey(selectedId);}
     private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     void selectProfile(String id){
-        if(vpnActive() || permissionId!=null || ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
+        if(smartBusy() || vpnActive() || permissionId!=null || ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
         queuedConnectId=null;
         selectedId=id;selected=null;
         for(VpnProfile p:cachedProfiles)if(p.getUUIDString().equals(id)){selected=p;break;}
@@ -448,9 +456,289 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         if(level!=ConnectionStatus.LEVEL_CONNECTED){
             String text=s.stopping?"در حال قطع اتصال…":s.up?"در انتظار پاسخ سرور":"در حال اتصال…";
             status.setText(text);statusDot.setText("●  "+Protocol.of(selectedId).label);
-            if(s.up&&!s.stopping){heroHint.setText("در انتظار نخستین پاسخ WireGuard؛ یک سایت باز کنید.");heroHint.setVisibility(View.VISIBLE);}
+            if(s.up&&!s.stopping&&!smartBusy()){heroHint.setText("در انتظار نخستین پاسخ WireGuard؛ یک سایت باز کنید.");heroHint.setVisibility(View.VISIBLE);}
         }
     }
+    private static final int ALLOW_SMART=103;
+    private enum SmartPhase { WAITING, SCANNING, READY, PERMISSION, PREFLIGHT, CONNECTING, STOPPING }
+    private static final class SmartRun {
+        final android.net.Network network;
+        SmartPhase phase=SmartPhase.WAITING;
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000,nextHealth,attemptStart,stopNotBefore;
+        String detail="در حال آماده‌سازی…",candidate;
+        List<SmartSelector.Ranked> ranked=Collections.emptyList();
+        int attempts,done,total;
+        final Set<String> tried=new HashSet<>();
+        final EnumSet<Protocol> triedProtocols=EnumSet.noneOf(Protocol.class);
+        boolean cancelled,healthPassed,healthPending,seenEngine,stopBound,stopAck,healthGrace,permissionChecked;
+        WireService.Session wire;
+        java.util.concurrent.Future<?> task,health;
+        android.content.ServiceConnection stopConnection;
+        SmartRun(android.net.Network network){this.network=network;}
+    }
+    private final ExecutorService smartCoordinator=Executors.newSingleThreadExecutor();
+    private final ExecutorService smartWorkers=Executors.newFixedThreadPool(SmartSelector.PARALLELISM);
+    private SmartRun smart;
+    private String smartSessionId;
+    private TextView smartAction;
+    boolean smartBusy(){return smart!=null;}
+    private long smartNow(){return android.os.SystemClock.elapsedRealtime();}
+    private boolean knownProfile(String id){
+        if(id==null)return false;
+        if(id.startsWith("ray:"))return ray.names().containsKey(id);
+        if(wireNames.containsKey(id))return true;
+        for(VpnProfile p:cachedProfiles)if(id.equals(p.getUUIDString()))return true;
+        return false;
+    }
+    private void transientSelection(String id){
+        selectedId=id;selected=null;
+        for(VpnProfile p:cachedProfiles)if(p.getUUIDString().equals(id)){selected=p;break;}
+        serverSignature=null;renderServers();renderState();
+    }
+    private void restoreManualSelection(){
+        String id=getPreferences(MODE_PRIVATE).getString("selected",null);
+        transientSelection(knownProfile(id)?id:null);
+    }
+    private void startSmart(){
+        if(smart!=null){cancelSmart();return;}
+        if(vpnActive()||permissionId!=null||ray.permissionPending()||queuedConnectId!=null||
+                SmartHealth.hasVisibleVpn(this)){message("ابتدا اتصال فعلی را قطع کنید.");return;}
+        android.net.Network network=SmartHealth.active(this);
+        if(network==null){message("اینترنت در دسترس نیست.");return;}
+        if(smartSessionId!=null){smartSessionId=null;restoreManualSelection();}
+        smart=new SmartRun(network);stopMeasurements();showTab(0);updateControls();smartTick();
+    }
+    private boolean sameUnderlying(SmartRun r){return r.network.equals(SmartHealth.active(this));}
+    private void beginSmartScan(SmartRun r){
+        Map<String,VpnProfile> open=new LinkedHashMap<>();
+        for(VpnProfile p:cachedProfiles)open.put(p.getUUIDString(),p);
+        Set<String> ids=new LinkedHashSet<>(open.keySet());ids.addAll(ray.names().keySet());ids.addAll(wireNames.keySet());
+        if(ids.isEmpty()){finishSmart(r,"هیچ کانفیگی وارد نشده است.",false);return;}
+        r.phase=SmartPhase.SCANNING;r.total=ids.size();r.detail="سنجش ۰ از "+r.total+" کانفیگ";
+        // Shared targets are measured only once, even if multiple accounts use them.
+        java.util.concurrent.ConcurrentHashMap<ServerLatency.Target,java.util.concurrent.FutureTask<ServerLatency.Result>> samples=new java.util.concurrent.ConcurrentHashMap<>();
+        r.task=smartCoordinator.submit(()->{
+            try{
+                List<SmartSelector.Ranked> ranked=SmartSelector.scan(ids,smartWorkers,id->{
+                    ServerLatency.Target target=id.startsWith("ray:")?ray.target(id):endpoint(id,open.get(id));
+                    if(target==null)return null;
+                    java.util.concurrent.FutureTask<ServerLatency.Result> candidate=new java.util.concurrent.FutureTask<>(()->ServerLatency.measure(target.host,target.port));
+                    java.util.concurrent.FutureTask<ServerLatency.Result> shared=samples.putIfAbsent(target,candidate);
+                    if(shared==null){shared=candidate;shared.run();}
+                    return shared.get();
+                },(done,total)->{
+                    // Coalesce UI redraws for large lists; always report completion.
+                    if(done==total||done%Math.max(1,total/40)==0)runOnUiThread(()->{
+                        if(smart!=r||destroyed)return;r.done=done;r.detail="سنجش "+done+" از "+total+" کانفیگ";updateControls();
+                    });
+                });
+                runOnUiThread(()->{
+                    if(smart!=r||destroyed)return;
+                    for(SmartSelector.Ranked item:ranked)pingCache.put(item.id,new PingSample(item.sample));
+                    r.ranked=ranked;r.phase=SmartPhase.READY;r.deadline=smartNow()+15000;r.detail="انتخاب بهترین سرور…";
+                    updateControls();smartTick();
+                });
+            }catch(InterruptedException e){Thread.currentThread().interrupt();}
+            catch(Exception|LinkageError e){runOnUiThread(()->{if(smart==r&&!destroyed)finishSmart(r,"سنجش ناموفق بود؛ دوباره تلاش کنید.",false);});}
+        });
+        updateControls();
+    }
+    private void nextSmart(SmartRun r){
+        if(smart!=r||!timerVisible)return;
+        if(r.cancelled){finishSmart(r,"اتصال هوشمند لغو شد.",false);return;}
+        if(!sameUnderlying(r)){finishSmart(r,"شبکه تغییر کرده است؛ اتصال هوشمند را دوباره بزنید.",false);return;}
+        if(autoIran&&!catalogReady){
+            if(!catalogLoading)loadAppCatalog();
+            r.detail="در حال آماده‌سازی تقسیم تونل…";updateControls();
+            if(smartNow()>=r.deadline)finishSmart(r,"فهرست اولیه برنامه‌ها آماده نشد.",false);
+            return;
+        }
+        if(vpnActive()||SmartHealth.hasVisibleVpn(this)){finishSmart(r,"اتصال دیگری هنوز فعال است.",false);return;}
+        if(r.attempts>=SmartSelector.MAX_ATTEMPTS||r.tried.size()>=r.ranked.size()){
+            finishSmart(r,"اتصال قابل تأیید پیدا نشد؛ انتخاب دستی همچنان در دسترس است.",false);return;
+        }
+        try{
+            Intent permission=android.net.VpnService.prepare(this);
+            if(permission!=null&&r.permissionChecked){finishSmart(r,"مجوز VPN تغییر کرد؛ دوباره تلاش کنید.",false);return;}
+            if(permission!=null){r.phase=SmartPhase.PERMISSION;r.detail="در انتظار مجوز VPN";updateControls();startActivityForResult(permission,ALLOW_SMART);return;}
+        }catch(RuntimeException e){finishSmart(r,"مجوز VPN در دسترس نیست.",false);return;}
+        r.permissionChecked=true;
+        if(lastLaunch!=0&&smartNow()-lastLaunch<1500)return;
+        for(SmartSelector.Ranked next:r.ranked)if(!knownProfile(next.id))r.tried.add(next.id);
+        SmartSelector.Ranked item=SmartSelector.next(r.ranked,r.tried,r.triedProtocols,r.attempts);
+        if(item==null){finishSmart(r,"کانفیگ‌های سنجیده‌شده تغییر کرده‌اند.",false);return;}
+        r.candidate=item.id;r.tried.add(item.id);r.triedProtocols.add(Protocol.of(item.id));r.attempts++;r.healthPassed=false;r.healthPending=false;r.healthGrace=false;r.seenEngine=false;r.wire=null;r.nextHealth=0;
+        Protocol type=Protocol.of(r.candidate);
+        transientSelection(r.candidate);
+        r.detail="تلاش "+r.attempts+" · "+type.label+(item.sample!=null&&item.sample.ms>0?" · "+item.sample.ms+" ms":"");
+        if(type==Protocol.V2RAY){
+            r.phase=SmartPhase.PREFLIGHT;r.deadline=smartNow()+10000;
+            r.task=smartCoordinator.submit(()->{
+                boolean passed=false;
+                try{
+                    Bundle b=getContentResolver().call(RayProvider.uri(this),"smartProbe",r.candidate.substring(4),null);
+                    passed=b!=null&&b.getBoolean("ok");
+                }catch(RuntimeException ignored){}
+                final boolean result=passed;
+                runOnUiThread(()->{
+                    if(smart!=r||r.phase!=SmartPhase.PREFLIGHT||destroyed)return;
+                    if(!result){r.phase=SmartPhase.READY;r.deadline=smartNow()+15000;r.detail="آزمایش V2Ray ناموفق؛ گزینه بعدی…";updateControls();smartTick();return;}
+                    r.healthPassed=true;launchSmartCandidate(r);
+                });
+            });
+            updateControls();
+        }else launchSmartCandidate(r);
+    }
+    private void launchSmartCandidate(SmartRun r){
+        if(smart!=r||!timerVisible||destroyed)return;
+        if(!knownProfile(r.candidate)||!sameUnderlying(r)||vpnActive()||SmartHealth.hasVisibleVpn(this)){
+            finishSmart(r,"شبکه یا سرور تغییر کرده است؛ دوباره تلاش کنید.",false);return;
+        }
+        r.phase=SmartPhase.CONNECTING;r.attemptStart=smartNow();r.deadline=r.attemptStart+18000;
+        try{
+            switch(Protocol.of(r.candidate)){
+                case V2RAY:launchRay(r.candidate.substring(4));break;
+                case WIREGUARD:case WARP:
+                    WireService.connect(this,r.candidate,effective());r.wire=WireService.current;syncWire();if(r.wire==null)stopSmartAttempt(r,false);break;
+                case OPENVPN:connect();break;
+            }
+        }catch(RuntimeException e){stopSmartAttempt(r,false);return;}
+        updateControls();
+    }
+    private void healthSmart(SmartRun r){
+        if(!r.healthGrace){r.healthGrace=true;r.deadline=Math.max(r.deadline,smartNow()+6000);}
+        if(r.healthPending||r.healthPassed||smartNow()<r.nextHealth)return;
+        r.healthPending=true;r.nextHealth=smartNow()+1000;
+        r.health=smartWorkers.submit(()->{
+            boolean passed=SmartHealth.verify(getApplicationContext());
+            runOnUiThread(()->{
+                if(smart!=r||r.phase!=SmartPhase.CONNECTING||destroyed)return;
+                r.healthPending=false;r.healthPassed=passed;smartTick();
+            });
+        });
+    }
+    private void stopSmartAttempt(SmartRun r,boolean cancelled){
+        if(smart!=r)return;
+        r.cancelled|=cancelled;
+        if(r.phase==SmartPhase.STOPPING){updateControls();return;}
+        if(r.health!=null)r.health.cancel(true);
+        r.phase=SmartPhase.STOPPING;r.stopNotBefore=smartNow()+500;r.deadline=smartNow()+8000;r.stopAck=false;
+        r.detail=r.cancelled?"در حال لغو اتصال…":"قطع گزینه ناموفق؛ آماده تلاش بعدی…";
+        Protocol type=Protocol.of(r.candidate);
+        if(type.encrypted()){
+            WireService.Session session=WireService.current;
+            if(session!=null&&session.id.equals(r.candidate))session.stop();
+        }else if(type==Protocol.V2RAY){
+            if(showingRay)try{startService(new Intent(this,RayService.class).setAction("stop"));launchingRayUntil=0;}catch(RuntimeException ignored){}
+        }else{
+            // Same internal service interface used by the upstream DisconnectVPN activity.
+            r.stopConnection=new android.content.ServiceConnection(){
+                public void onServiceConnected(android.content.ComponentName name,android.os.IBinder binder){
+                    if(smart!=r||r.phase!=SmartPhase.STOPPING)return;
+                    try{
+                        ProfileManager.setConnectedVpnProfileDisconnected(JavanHomeActivity.this);
+                        de.blinkt.openvpn.core.IOpenVPNServiceInternal.Stub.asInterface(binder).stopVPN(false);r.stopAck=true;
+                    }catch(Exception ignored){}
+                }
+                public void onServiceDisconnected(android.content.ComponentName name){}
+            };
+            Intent stop=new Intent(this,de.blinkt.openvpn.core.OpenVPNService.class).setAction(de.blinkt.openvpn.core.OpenVPNService.START_SERVICE);
+            try{r.stopBound=bindService(stop,r.stopConnection,Context.BIND_AUTO_CREATE);}catch(RuntimeException ignored){}
+        }
+        updateControls();
+    }
+    private void releaseSmart(SmartRun r){
+        if(r.task!=null)r.task.cancel(true);
+        if(r.health!=null)r.health.cancel(true);
+        if(r.stopBound){try{unbindService(r.stopConnection);}catch(RuntimeException ignored){}r.stopBound=false;}
+    }
+    private void finishSmart(SmartRun r,String text,boolean success){
+        if(smart!=r)return;
+        releaseSmart(r);smart=null;
+        if(success||vpnActive()||SmartHealth.hasVisibleVpn(this)){smartSessionId=r.candidate;renderState();}
+        else {smartSessionId=null;restoreManualSelection();}
+        renderState();if(tab==1)measureServers();if(text!=null)message(text);
+    }
+    private void cancelSmart(){
+        SmartRun r=smart;if(r==null)return;
+        if(r.phase==SmartPhase.CONNECTING||r.phase==SmartPhase.STOPPING){stopSmartAttempt(r,true);return;}
+        r.cancelled=true;finishSmart(r,"اتصال هوشمند لغو شد.",false);
+    }
+    private void smartTick(){
+        if(destroyed||!timerVisible)return;
+        SmartRun r=smart;
+        if(r==null){
+            if(smartSessionId!=null&&!vpnActive()&&!SmartHealth.hasVisibleVpn(this)){smartSessionId=null;restoreManualSelection();}
+            return;
+        }
+        long now=smartNow();
+        switch(r.phase){
+            case WAITING:
+                if(!sameUnderlying(r)){finishSmart(r,"شبکه تغییر کرد.",false);return;}
+                if(ray.loading()&&!ray.loaded()){
+                    if(now>=r.deadline)finishSmart(r,"خواندن کانفیگ‌های V2Ray طول کشید؛ دوباره تلاش کنید.",false);
+                    return;
+                }
+                if(!ray.loaded()){finishSmart(r,"فهرست V2Ray آماده نشد؛ دوباره تلاش کنید.",false);return;}
+                beginSmartScan(r);break;
+            case SCANNING:
+                if(!sameUnderlying(r))finishSmart(r,"شبکه تغییر کرد؛ سنجش را دوباره آغاز کنید.",false);
+                break;
+            case READY:nextSmart(r);break;
+            case PERMISSION:break;
+            case PREFLIGHT:
+                if(!sameUnderlying(r)||now>=r.deadline){
+                    finishSmart(r,"سنجش V2Ray متوقف شد؛ دوباره تلاش کنید.",false);
+                }else if(r.healthPassed)launchSmartCandidate(r);
+                break;
+            case CONNECTING:
+                Protocol type=Protocol.of(r.candidate);
+                if(type.encrypted()){
+                    WireService.Session w=WireService.current;
+                    if(r.wire!=null&&r.wire.userStopped){stopSmartAttempt(r,true);return;}
+                    if(w!=null&&w.id.equals(r.candidate)){
+                        r.seenEngine=true;
+                        if(w.up&&!w.stopping)healthSmart(r);
+                        if(w.confirmed&&r.healthPassed&&!w.stopping){finishSmart(r,"اتصال هوشمند برقرار شد: "+type.label,true);return;}
+                    }else if(r.seenEngine){stopSmartAttempt(r,false);return;}
+                }else if(type==Protocol.V2RAY){
+                    if(showingRay&&observedConnectedAt>0&&r.healthPassed&&r.candidate.equals(selectedId)){finishSmart(r,"مسیر V2Ray پاسخ داد و تونل فعال شد.",true);return;}
+                    if(r.seenEngine&&!showingRay){stopSmartAttempt(r,false);return;}
+                }else{
+                    long manualStop=getSharedPreferences("javan_smart_control",MODE_PRIVATE).getLong("manual_stop",0);
+                    if(manualStop>=r.attemptStart){finishSmart(r,"اتصال هوشمند با انتخاب کاربر پایان یافت.",false);return;}
+                    boolean ours=r.candidate.equals(activeId)||r.candidate.equals(VpnStatus.getLastConnectedVPNProfile());
+                    if(ours&&(isBusy()||level==ConnectionStatus.LEVEL_CONNECTED))r.seenEngine=true;
+                    if(ours&&level==ConnectionStatus.LEVEL_CONNECTED){healthSmart(r);if(r.healthPassed){finishSmart(r,"اتصال هوشمند برقرار شد: OpenVPN",true);return;}}
+                    if(r.seenEngine&&(level==ConnectionStatus.LEVEL_AUTH_FAILED||level==ConnectionStatus.LEVEL_NOTCONNECTED)){stopSmartAttempt(r,false);return;}
+                }
+                if(now>=r.deadline)stopSmartAttempt(r,false);
+                break;
+            case STOPPING:
+                if(Protocol.of(r.candidate)==Protocol.OPENVPN&&getSharedPreferences("javan_smart_control",MODE_PRIVATE).getLong("manual_stop",0)>=r.attemptStart)r.cancelled=true;
+                if(r.wire!=null&&r.wire.userStopped)r.cancelled=true;
+                // Do not start another VPN until the previous engine and Android VPN have stopped.
+                if(now>=r.stopNotBefore&&!vpnActive()&&!SmartHealth.hasVisibleVpn(this)&&(Protocol.of(r.candidate)!=Protocol.OPENVPN||r.stopAck)){
+                    if(r.stopBound){try{unbindService(r.stopConnection);}catch(RuntimeException ignored){}r.stopBound=false;}
+                    if(r.cancelled){finishSmart(r,"اتصال هوشمند لغو شد.",false);return;}
+                    r.phase=SmartPhase.READY;r.deadline=now+15000;r.detail="در حال انتخاب گزینه بعدی…";updateControls();
+                }else if(now>=r.deadline){finishSmart(r,"قطع اتصال قبلی تأیید نشد؛ ابتدا آن را دستی قطع کنید.",false);}
+                break;
+        }
+    }
+    private void showSmartControls(){
+        if(smartAction==null)return;
+        SmartRun r=smart;
+        smartAction.setEnabled(r!=null||!vpnActive()&&permissionId==null&&!ray.permissionPending()&&queuedConnectId==null);
+        smartAction.setAlpha(smartAction.isEnabled()?1f:.6f);
+        smartAction.setText(r!=null?"لغو هوشمند":smartSessionId!=null&&vpnActive()?"هوشمند فعال":"اتصال هوشمند");
+        if(r==null)return;
+        connectAction.setEnabled(false);connectAction.setAlpha(.6f);
+        status.setText(r.phase==SmartPhase.SCANNING?"سنجش هوشمند سرورها":"اتصال هوشمند");
+        status.setTextColor(Color.WHITE);statusDot.setText("●  هوشمند");statusDot.setTextColor(AMBER);statusDot.setBackground(shape(0xffFFF1DB,20));
+        heroHint.setText(r.detail);heroHint.setVisibility(View.VISIBLE);
+    }
+
     private final java.util.concurrent.ThreadPoolExecutor pingPool=new java.util.concurrent.ThreadPoolExecutor(
             8,8,0,java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.LinkedBlockingQueue<>());
     private static final long PING_TTL=30000;
@@ -460,11 +748,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         boolean fresh(){return android.os.SystemClock.elapsedRealtime()-timestamp<PING_TTL;}
     }
     private final android.util.LruCache<String,PingSample> pingCache=new android.util.LruCache<>(128);
-    private static final class Endpoint {
-        final String host; final int port;
-        Endpoint(String host,int port){this.host=host;this.port=port;}
-    }
-    private final android.util.LruCache<String,Endpoint> wireEndpoints=new android.util.LruCache<>(128);
+    private final android.util.LruCache<String,ServerLatency.Target> wireEndpoints=new android.util.LruCache<>(128);
     private final ExecutorService profileWorker=Executors.newSingleThreadExecutor();
     private final List<java.util.concurrent.Future<?>> pingTasks=new ArrayList<>();
     private final Map<String,TextView> badges=new LinkedHashMap<>();
@@ -488,12 +772,12 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         badge.setText(ms<0?"بی‌پاسخ":ms+" ms"+(sample.tcp?" ᵀ":""));
         badge.setContentDescription(ms<0?"پاسخ پینگ دریافت نشد؛ معیار اتصال VPN نیست":(sample.tcp?"TCP":"ICMP")+" "+ms+" میلی‌ثانیه");
     }
-    private Endpoint endpoint(String id,VpnProfile profile) throws Exception {
+    private ServerLatency.Target endpoint(String id,VpnProfile profile) throws Exception {
         if(profile==null){
-            Endpoint cached=wireEndpoints.get(id);if(cached!=null)return cached;
+            ServerLatency.Target cached=wireEndpoints.get(id);if(cached!=null)return cached;
             for(var peer:wires.read(id,Collections.emptySet()).getPeers()){
                 if(peer.getEndpoint().isPresent()&&!peer.getAllowedIps().isEmpty()){
-                    Endpoint e=new Endpoint(peer.getEndpoint().get().getHost(),0);wireEndpoints.put(id,e);return e;
+                    ServerLatency.Target e=new ServerLatency.Target(peer.getEndpoint().get().getHost(),0);wireEndpoints.put(id,e);return e;
                 }
             }
         }else if(profile.mConnections!=null){
@@ -501,14 +785,14 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
                 if(remote==null||!remote.mEnabled)continue;
                 int port=0;
                 if(!remote.mUseUdp)try{port=Integer.parseInt(remote.mServerPort);}catch(NumberFormatException ignored){}
-                return new Endpoint(remote.mServerName,port);
+                return new ServerLatency.Target(remote.mServerName,port);
             }
         }
         return null;
     }
     private void measureServers(){
         stopMeasurements();
-        if(!timerVisible||tab!=1||badges.isEmpty())return;
+        if(!timerVisible||tab!=1||badges.isEmpty()||smartBusy())return;
         if(isBusy()||queuedConnectId!=null){timerHandler.postDelayed(pingCycle,1500);return;}
         final int generation=pingGeneration;
         for(Map.Entry<String,TextView> item:badges.entrySet()){
@@ -521,7 +805,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
                 try{
                     if(id.startsWith("ray:"))result=ray.ping(id);
                     else {
-                        Endpoint e=endpoint(id,profile);
+                        ServerLatency.Target e=endpoint(id,profile);
                         if(Thread.currentThread().isInterrupted())return;
                         if(e!=null)result=ServerLatency.measure(e.host,e.port);
                     }
@@ -573,6 +857,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         add(body,tabs);gap(body,shortScreen?4:10);
         importButton=centered("",14,BLUE,true);importButton.setBackground(glassRipple(16));
         importButton.setOnClickListener(v->{
+            if(smartBusy()){message("ابتدا اتصال هوشمند را لغو کنید.");return;}
             if(browseProtocol==Protocol.V2RAY)ray.menu();
             else if(browseProtocol.encrypted()){
                 importProtocol=browseProtocol;
@@ -581,7 +866,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             }else pickProfile();
         });
         pasteButton=centered("درج متن",13,BLUE,true);pasteButton.setBackground(ripple(BLUE_SOFT,14));
-        pasteButton.setOnClickListener(v->pasteWire(browseProtocol));
+        pasteButton.setOnClickListener(v->{if(smartBusy())message("ابتدا اتصال هوشمند را لغو کنید.");else pasteWire(browseProtocol);});
         LinearLayout imports=horizontal();imports.addView(importButton,new LinearLayout.LayoutParams(0,dp(shortScreen?40:48),1));
         imports.addView(pasteButton,new LinearLayout.LayoutParams(dp(82),dp(shortScreen?40:48)));
         add(body,imports);
@@ -698,7 +983,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     private void confirmDelete(String id,String name){
         new AlertDialog.Builder(this).setTitle("حذف حساب "+Protocol.of(id).label+"؟").setMessage(name)
             .setNegativeButton("لغو",null).setPositiveButton("حذف",(dialog,which)->{
-                if(vpnActive()||permissionId!=null||ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
+                if(smartBusy()||vpnActive()||permissionId!=null||ray.permissionPending()){message("ابتدا اتصال فعلی را قطع کنید.");return;}
                 wires.remove(id);pingCache.remove(id);wireEndpoints.remove(id);
                 if(id.equals(selectedId)){
                     selectedId=null;queuedConnectId=null;
@@ -790,7 +1075,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
             loadAppCatalog(force);return;
         }
         String requested=queuedConnectId;queuedConnectId=null;updateControls();
-        if(requested!=null&&timerVisible&&!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId)){
+        if(requested!=null&&timerVisible&&!isRunning()&&!smartBusy()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId)){
             if(catalogReady||!autoIran)dispatchConnection();
             else Toast.makeText(this,"فهرست اولیه آماده نشد؛ دوباره تلاش کنید یا انتخاب خودکار را خاموش کنید.",Toast.LENGTH_LONG).show();
         }
@@ -813,7 +1098,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         autoIran=enabled;savePolicy();filterApps();updateControls();
         if(!enabled&&queuedConnectId!=null){
             String requested=queuedConnectId;queuedConnectId=null;updateControls();
-            if(timerVisible&&!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId))dispatchConnection();
+            if(timerVisible&&!isRunning()&&!smartBusy()&&(selected!=null||wireSelected()||rayKey()!=null)&&requested.equals(selectedId))dispatchConnection();
         }
     }
     private Switch autoSwitch;
@@ -883,7 +1168,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         settingsTile(system,2,"تقسیم تونل","مدیریت برنامه‌ها با اینترنت مستقیم",v->showTab(2));tileDivider(system);
         settingsTile(system,6,"بازخوانی فهرست برنامه‌ها","تشخیص مجدد؛ بدون قطع اتصال",v->{loadAppCatalog(true);showTab(2);});add(list,system);gap(list,13);
         LinearLayout c=card();add(c,label("اتصال مستقیم برنامه‌ها",14,TEXT,true));gap(c,5);add(c,label("در صورت فعال بودن گزینه مسدودسازی اتصال بدون VPN در اندروید، برنامه‌های مستثنا ممکن است اینترنت نداشته باشند.",11,MUTED,false));add(list,c);gap(list,14);
-        add(list,centered("Javan VPN  ·  2.1.0",11,MUTED,false));
+        add(list,centered("Javan VPN  ·  2.2.0",11,MUTED,false));
     }
     private void settingsTile(LinearLayout parent,int icon,String title,String subtitle,View.OnClickListener click){
         LinearLayout row=horizontal();row.setPadding(dp(12),dp(10),dp(12),dp(10));row.setMinimumHeight(dp(60));row.setBackground(ripple(Color.TRANSPARENT,16));
@@ -919,7 +1204,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         }
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.97f;if(r<=0)return;
-            boolean on=level==ConnectionStatus.LEVEL_CONNECTED,busy=isBusy()||queuedConnectId!=null;
+            boolean on=level==ConnectionStatus.LEVEL_CONNECTED,busy=isBusy()||queuedConnectId!=null||smartBusy();
             long time=android.os.SystemClock.uptimeMillis();float phase=(time%2200L)/2200f;
             boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();
             p.setStyle(Paint.Style.FILL);p.setShader(on||busy?glowOn:glowOff);c.drawCircle(x,y,r,p);p.setShader(null);
@@ -947,14 +1232,15 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     @Override protected void onStart() { super.onStart(); listening=true; VpnStatus.addStateListener(this); VpnStatus.addByteCountListener(this); }
     @Override protected void onStop() { listening=false; VpnStatus.removeStateListener(this); VpnStatus.removeByteCountListener(this); super.onStop(); }
     @Override protected void onPause(){timerVisible=false;stopMeasurements();queuedConnectId=null;timerHandler.removeCallbacks(timerTick);super.onPause();}
-    @Override protected void onDestroy(){timerHandler.removeCallbacks(timerTick);destroyed=true;stopMeasurements();pingPool.shutdownNow();if(receiverRegistered)unregisterReceiver(packageChanges);if(catalogTask!=null)catalogTask.cancel(true);profileWorker.shutdownNow();catalogWorker.shutdownNow();iconWorker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){timerHandler.removeCallbacks(timerTick);destroyed=true;if(smart!=null){releaseSmart(smart);smart=null;}smartCoordinator.shutdownNow();smartWorkers.shutdownNow();stopMeasurements();pingPool.shutdownNow();if(receiverRegistered)unregisterReceiver(packageChanges);if(catalogTask!=null)catalogTask.cancel(true);profileWorker.shutdownNow();catalogWorker.shutdownNow();iconWorker.shutdownNow();super.onDestroy();}
     private void refresh() {
         List<VpnProfile> all=profileList();loadPolicy(all);selected=null;
         wireNames=wires.names();
         if(WireService.current!=null)selectedId=WireService.current.id;
+        else if(smart!=null&&smart.candidate!=null)selectedId=smart.candidate;
         else if(activeId!=null&&isRunning()&&!showingWire&&!showingRay)selectedId=activeId;
         for(VpnProfile p:all)if(p.getUUIDString().equals(selectedId))selected=p;
-        if(rayKey()==null&&!wireSelected()&&selected==null){
+        if(smart==null&&smartSessionId==null&&rayKey()==null&&!wireSelected()&&selected==null){
             selectedId=null;
             getPreferences(MODE_PRIVATE).edit().remove("selected").apply();
         }
@@ -987,8 +1273,9 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         if(queuedConnectId!=null){heroHint.setText("در حال آماده‌سازی اولیه؛ می‌توانید لغو کنید.");heroHint.setVisibility(View.VISIBLE);}
         else if(level==ConnectionStatus.LEVEL_AUTH_FAILED){heroHint.setText("اطلاعات ورود را بررسی کنید.");heroHint.setVisibility(View.VISIBLE);}
         else heroHint.setVisibility(View.GONE);
-        connectAction.setText(isRunning()?"قطع اتصال":queuedConnectId!=null?"لغو":has?"اتصال":"انتخاب سرور");
-        power.invalidate();
+        connectAction.setEnabled(true);connectAction.setAlpha(1f);
+        connectAction.setText(isRunning()?"قطع اتصال":queuedConnectId!=null?"لغو":has?"اتصال دستی":"انتخاب سرور");
+        showSmartControls();power.invalidate();
     }
     private void pickProfile() {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -996,6 +1283,14 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==ALLOW_SMART){
+            SmartRun run=smart;
+            if(run!=null&&run.phase==SmartPhase.PERMISSION){
+                if(result!=RESULT_OK){finishSmart(run,"مجوز VPN داده نشد.",false);return;}
+                run.permissionChecked=true;run.phase=SmartPhase.READY;run.deadline=smartNow()+15000;smartTick();
+            }
+            return;
+        }
         if(request==PICK_WIRE && result==RESULT_OK && data!=null && data.getData()!=null)importWire(data.getData(),importProtocol);
         if(request==ALLOW_WIRE){
             String expected=permissionId;permissionId=null;
@@ -1012,6 +1307,7 @@ public final class JavanHomeActivity extends Activity implements VpnStatus.State
         }
     }
     private void requestConnection(){
+        if(smartBusy()){cancelSmart();return;}
         if(!isRunning()&&(selected!=null||wireSelected()||rayKey()!=null)&&autoIran&&!catalogReady){
             if(queuedConnectId!=null){queuedConnectId=null;updateControls();return;}
             queuedConnectId=selectedId;

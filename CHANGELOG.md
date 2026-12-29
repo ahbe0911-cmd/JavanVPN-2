@@ -1,3 +1,10 @@
+## 2.2.0 — 2026-12-29
+
+- Add independent Smart Connect alongside manual selection: scan all imported OpenVPN, Xray, WireGuard and WARP accounts in eight parallel probes, deduplicate targets and rank by latency.
+- Validate the Xray outbound with its native HTTPS probe; OpenVPN/WireGuard/WARP require real negotiated connectivity and an HTTPS check on the VPN network.
+- Cancellable, bounded fallback across protocols, with previous-engine shutdown confirmation, explicit user-stop respect, and preservation of the saved manual profile.
+- No built-in WARP credentials or automatic Cloudflare account enrollment.
+
 ## 2.1.0 — 2026-12-29
 
 - Restore native Xray via libXray v26.12.22 with pinned digest, dedicated VPN process, encrypted subscription storage, manual profile selection and safe subscription refresh.

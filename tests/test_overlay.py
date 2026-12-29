@@ -137,6 +137,22 @@ class OverlayTests(unittest.TestCase):
         self.assertNotIn("iterator().next()",refresh)
         self.run_java_source("ProtocolTest",[src/"Protocol.java",ROOT/"tests/ProtocolTest.java"])
 
+    def test_smart_scan_ranking_and_integration(self):
+        src=ROOT/"overlay/main/src/ui/java/de/blinkt/openvpn/javan"
+        self.run_java_source("SmartSelectorTest",[src/"SmartSelector.java",src/"ServerLatency.java",src/"Protocol.java",ROOT/"tests/SmartSelectorTest.java"])
+        home=(src/"JavanHomeActivity.java").read_text()
+        for token in ("اتصال هوشمند","اتصال دستی","ids.addAll(ray.names().keySet())","ids.addAll(wireNames.keySet())",
+                      "SmartSelector.scan(ids,smartWorkers","SmartSelector.next","SmartHealth.verify",
+                      "SmartPhase.STOPPING","r.stopAck","r.wire.userStopped","restoreManualSelection()",
+                      "if(smart!=r||r.phase!=SmartPhase.CONNECTING||destroyed)return;",
+                      "if(now>=r.stopNotBefore&&!vpnActive()&&!SmartHealth.hasVisibleVpn(this)"):
+            self.assertIn(token,home)
+        health=(src/"SmartHealth.java").read_text()
+        self.assertIn("network.openConnection",health)
+        self.assertIn("TRANSPORT_VPN",health)
+        self.assertIn("getResponseCode()==204",health)
+        self.assertIn('call("pingBatch",payload)',(src/"RayCore.java").read_text())
+        self.assertIn('manual_stop',(ROOT/"scripts/apply_overlay.py").read_text())
     def test_real_upstream_if_available(self):
         up=ROOT/"upstream"
         if not up.exists(): self.skipTest("Run scripts/bootstrap.sh first for real-source checks")

@@ -14,7 +14,7 @@ public final class RayService extends VpnService {
     private static final String CHANNEL = "javan.xray";
     private static final int NOTICE = 6321;
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
-    static volatile String key;
+    static volatile String key,userStoppedKey;
     static volatile int policy;
     static volatile long started;
     private ParcelFileDescriptor tun;
@@ -34,13 +34,14 @@ public final class RayService extends VpnService {
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent == null || !"connect".equals(intent.getAction())) {
+            if(intent!=null&&"stop".equals(intent.getAction()))userStoppedKey=key;
             shutdown();
             return START_NOT_STICKY;
         }
         if (launched || stopping) return START_NOT_STICKY;
         launched = true;
         policy = new java.util.HashSet<>(intent.getStringArrayListExtra("direct")).hashCode();
-        key = intent.getStringExtra("node");
+        userStoppedKey=null;key = intent.getStringExtra("node");
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Xray", NotificationManager.IMPORTANCE_LOW));
         startForeground(NOTICE, notification("در حال راه‌اندازی Xray"));
@@ -98,6 +99,6 @@ public final class RayService extends VpnService {
         });
     }
 
-    @Override public void onRevoke() { main.post(this::shutdown); }
+    @Override public void onRevoke() { userStoppedKey=key;main.post(this::shutdown); }
     @Override public void onDestroy() { shutdown(); super.onDestroy(); }
 }

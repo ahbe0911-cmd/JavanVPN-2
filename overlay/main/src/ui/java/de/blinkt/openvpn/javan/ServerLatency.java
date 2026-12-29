@@ -12,6 +12,12 @@ final class ServerLatency {
     static final int DNS_TIMEOUT_MS=900, TCP_TIMEOUT_MS=850, ICMP_TIMEOUT_MS=1250;
     private static final ExecutorService DNS=new ThreadPoolExecutor(0,8,30,TimeUnit.SECONDS,
             new SynchronousQueue<>(),r->{Thread t=new Thread(r,"javan-ping-dns");t.setDaemon(true);return t;});
+    static final class Target {
+        final String host; final int port;
+        Target(String host,int port){this.host=host==null?"":host.trim();this.port=port;}
+        @Override public boolean equals(Object other){return other instanceof Target&&port==((Target)other).port&&host.equalsIgnoreCase(((Target)other).host);}
+        @Override public int hashCode(){return 31*host.toLowerCase(java.util.Locale.ROOT).hashCode()+port;}
+    }
     static final class Result {
         final long ms;
         final boolean tcp;

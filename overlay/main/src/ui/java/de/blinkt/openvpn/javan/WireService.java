@@ -17,7 +17,7 @@ public final class WireService extends Service {
     static final class Session implements Tunnel {
         final String id;
         final Set<String> direct;
-        volatile boolean stopping, up, confirmed;
+        volatile boolean stopping, up, confirmed, userStopped;
         volatile long rx, tx, started;
         private WireService owner;
         private GoBackend backend;
@@ -131,7 +131,7 @@ public final class WireService extends Service {
                 else worker.execute(session::start);
             }
         }
-        if (intent != null && "stop".equals(intent.getAction())) session.stop();
+        if (intent != null && "stop".equals(intent.getAction())) {session.userStopped=true;session.stop();}
         return START_NOT_STICKY;
     }
     @Override public void onDestroy() {

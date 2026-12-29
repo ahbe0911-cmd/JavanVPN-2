@@ -38,8 +38,8 @@ def apply(upstream):
     g = exactly(g, '                productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")',
                 '                if (project.hasProperty("keystoreFile")) productFlavors["ovpn23"].signingConfig = signingConfigs.getByName("release")')
     g = exactly(g, "minSdk = 23", "minSdk = 26")
-    g = exactly(g, "versionCode = 225", "versionCode = 237")
-    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.1.0"')
+    g = exactly(g, "versionCode = 225", "versionCode = 238")
+    g = exactly(g, 'versionName = "0.7.69"', 'versionName = "2.2.0"')
     g = exactly(g, "    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
     g = exactly(g, "dependencies {", """dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
@@ -77,6 +77,15 @@ def apply(upstream):
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>''')
+    # Detect explicit external/manual OpenVPN stop or reconnect so smart mode never undoes it.
+    disconnect = upstream/"main/src/main/java/de/blinkt/openvpn/activities/DisconnectVPN.java"
+    disc = disconnect.read_text()
+    marker = 'getSharedPreferences("javan_smart_control", MODE_PRIVATE).edit().putLong("manual_stop", android.os.SystemClock.elapsedRealtime()).apply();'
+    for anchor in ('if (prefs.getBoolean("disableconfirmation", false)) {',
+                   'if (which == DialogInterface.BUTTON_POSITIVE) {',
+                   '} else if (which == DialogInterface.BUTTON_NEUTRAL) {'):
+        disc = exactly(disc,anchor,anchor+"\n            "+marker)
+    disconnect.write_text(disc)
     ET.fromstring(m); ET.fromstring(u)
     gradle.write_text(g); manifest.write_text(m); ui.write_text(u)
     # Keep upstream attribution and source/license files; only replace public-facing app label.
