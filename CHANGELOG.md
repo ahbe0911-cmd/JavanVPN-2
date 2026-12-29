@@ -1,0 +1,22 @@
+# 2.0.0 — Commercial UI
+
+- Original forest-green animated UI; existing menu structure preserved.
+- Manual selection, separate WARP tab, private encrypted standard WireGuard profile import.
+- Bounded TCP/ICMP measurements, in-memory cache, faster handshake polling.
+- Stable engine pins retained after checking official releases; Android build and device validation required.
+
+# Javan VPN 0.6.0
+
+- Persist a versioned, private installed-app catalog and reuse it immediately on startup.
+- Reconcile package IDs and timestamps in the background; only classify new, updated, or explicitly invalidated packages. Read icons lazily on the split-tunnel page.
+- With a valid cache, connect immediately even during refresh. On the first run only, a tap queues one cancellable connection; failed refresh keeps the last valid cache.
+- Preserve manual direct/force-VPN choices and the pinned OpenVPN connection implementation. A changed exclusion policy applies on the next connection; no forced disconnect.
+- Original light cobalt/teal interface, orbital connection button, high-contrast state badges, four-tab navigation and manual catalog refresh.
+
+# Javan VPN 0.2.0
+
+- New original light dashboard with central connection toggle, animated transient state, profile picker and separate settings.
+- Fix blocked connection: LaunchVPN requires Intent.ACTION_MAIN; the first dashboard omitted it. Real authorization, credential and connection flows are still handled by upstream.
+- Quick access to logs, preserved per-profile exclusions. Connection behavior must still be verified on a real device with actual server credentials.
+- Debug APKs signed in separate CI runs may require uninstall/reinstall (save the original OVPN profiles first).
+

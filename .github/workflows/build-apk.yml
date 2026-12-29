@@ -1,0 +1,105 @@
+name: Javan VPN Android
+'on':
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@v4
+      - name: Fetch pinned upstream and apply overlay
+        run: bash scripts/bootstrap.sh
+      - name: Install Android toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y swig ninja-build
+          sdkmanager --channel=3 'platforms;android-37.0' 'ndk;30.0.14904198'
+          # API 37 uses the new minor-version directory name; support legacy Gradle lookups.
+          if [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+      - name: Verify integration
+        run: python3 -m unittest discover -s tests -v
+      - name: Assemble unsigned production variant
+        working-directory: upstream
+        run: bash gradlew --no-daemon :main:assembleUiOvpn23Release
+      - name: Unit tests including Tehran date rollover
+        working-directory: upstream
+        run: |
+          bash gradlew --no-daemon :main:testUiOvpn23DebugUnitTest || {
+            sleep 35
+            bash gradlew --no-daemon :main:testUiOvpn23DebugUnitTest
+          }
+          find main/build/test-results -name '*TehranClockTest.xml' | grep TehranClockTest
+      - name: Check production manifest and native libraries
+        run: |
+          mkdir -p dist
+          mapfile -t apks < <(find upstream/main/build/outputs/apk -type f -name '*-unsigned.apk')
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$tools" dump badging "$apk" > info.txt
+          grep "package: name='ir.javan.vpn' versionCode='234' versionName='2.0.0'" info.txt
+          if grep -q application-debuggable info.txt; then exit 1; fi
+          unzip -Z1 "$apk" > apk-contents.txt
+          grep -Fx "lib/arm64-v8a/libwg-go.so" apk-contents.txt
+          grep -E '^lib/arm64-v8a/.*ovpn|^lib/arm64-v8a/.*openvpn' apk-contents.txt
+          cp "$apk" dist/JavanVPN-2.0.0-unsigned.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JavanVPN-release-unsigned
+          path: dist/
+          if-no-files-found: error
+      - name: Collect the Android Gradle plugin's Apache-licensed signing library for offline signing
+        run: |
+          mkdir -p signing-tools
+          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-*.jar' | sort -V | tail -1)
+          test -f "$jar"
+          cp "$jar" signing-tools/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 signing-tools/LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-apksig
+          path: signing-tools/
+          retention-days: 1
+          if-no-files-found: error
+
+
+      - name: Build independently installable Preview with temporary test signature
+        working-directory: upstream
+        run: |
+          bash gradlew --no-daemon :main:assembleUiOvpn23Release -PjavanPreview=true -PicsopenvpnDebugSign=true
+      - name: Verify the signed Preview APK
+        run: |
+          mkdir -p preview
+          tools=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          signer="$(dirname "$tools")/apksigner"
+          test -x "$signer"
+          found=0
+          while IFS= read -r -d '' apk; do
+            if "$tools" dump badging "$apk" > preview/badging.tmp && grep -q "package: name='ir.javan.vpn.preview' versionCode='234' versionName='2.0.0'" preview/badging.tmp; then
+              "$signer" verify --verbose "$apk"
+              cp "$apk" preview/JavanVPN-2.0.0-Preview.apk
+              found=$((found+1))
+            fi
+          done < <(find upstream/main/build/outputs/apk -type f -name '*.apk' -print0)
+          test "$found" -eq 1
+          rm -f preview/badging.tmp
+          (cd preview && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JavanVPN-2.0.0-Preview-installable
+          path: preview/
+          if-no-files-found: error

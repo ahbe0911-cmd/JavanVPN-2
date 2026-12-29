@@ -1,0 +1,8 @@
+# Javan VPN 0.5.0
+- Original OpenVPN core, profile loader, connection launch, callbacks, and storage keys preserved. Only the authoritative exclusion set now adds the background classifier result. Manual force-VPN overrides always win.
+- Automatic default true for fresh installs; saved false remains false. App package scan and classification on executor; no network. Known fixed packages plus broad regex/substring rules requested by user. Heuristics can misclassify foreign Arabic apps, foreign banking apps or packages matching generic substrings (e.g. isc). Inspect and deselect unwanted apps; split-tunnel changes apply at next connect. When auto scan is not ready, the connection button asks to retry, rather than launching with incomplete policy.
+- Actual installed packages intersected at connection; system apps excluded from generic classification, except exact known package IDs. Android lockdown can still block direct network.
+- Original cached tab design retained. Glass/gradient composition, animated button, offline dotted map, two compact traffic columns, grouped settings, country labels/Unicode flags inferred strictly from profile name (not verified server location). Timer measures time since observed connected state, resets on reconnection or app process restart; no engine change.
+- Land map sampled from Natural Earth 1:110m public-domain land data: https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
+- Tests compare protected method hashes, pure Java classifier and country parser, and navigation structure. Device acceptance, actual FPS, timer and routing not yet verified.
+
